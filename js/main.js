@@ -52,7 +52,7 @@ let tab = "overview";
 
 const viewer = new PlantViewer(heroHost, {
   onHover(id) {
-    if (id && currentRoute === "plant") {
+    if (id && (currentRoute === "plant" || currentRoute === "game")) {
       const p = PARTS[id];
       const sub = tab === "fail" ? "Click to see failure" : tab === "game" ? "Click to choose this part" : "Click to inspect";
       hoverLabel.innerHTML = `${esc(p.name)}<span>${sub}</span>`;
@@ -76,7 +76,7 @@ window.addEventListener("resize", () => { viewer.setShift(viewerShift()); });
 function viewerShift() {
   if (!wide()) return 0;
   if (currentRoute === "home") return 0.2;
-  if (currentRoute === "plant" && (selected || failSel)) return 0.13;
+  if ((currentRoute === "plant" || currentRoute === "game") && (selected || failSel)) return 0.13;
   return 0;
 }
 const modeParts = () => (viewer.mode === "pwr" ? PWR_PARTS : SMR_PARTS);
@@ -133,6 +133,7 @@ function setTab(t) {
   $("#list-panel").hidden = !(t === "parts" || t === "fail");
   $("#game-panel").hidden = t !== "game";
   $("#xray-row").hidden = t === "fail" || t === "game";
+  $("#view-tabs").hidden = t === "game";
   $("#list-hint").textContent = t === "fail"
     ? "Click a part to turn it red and see what happens if it fails. Dots show how serious it would be."
     : "Hover a part to find it inside the plant. Click to pull it out.";
@@ -304,7 +305,7 @@ $$(".js-prev").forEach(b => b.addEventListener("click", () => stepPart(-1)));
 $$(".js-next").forEach(b => b.addEventListener("click", () => stepPart(1)));
 $("#game-new").addEventListener("click", newGame);
 window.addEventListener("keydown", e => {
-  if (currentRoute !== "plant") return;
+  if (currentRoute !== "plant" && currentRoute !== "game") return;
   const cur = tab === "fail" ? failSel : selected;
   if (e.key === "Escape" && cur) tab === "fail" ? selectFailure(null) : selectPart(null);
   if (cur && e.key === "ArrowRight") stepPart(1);
@@ -464,7 +465,7 @@ function countUp() {
 }
 
 // ---------- router ----------
-const ROUTES = ["home", "plant", "data", "smr", "sources"];
+const ROUTES = ["home", "plant", "game", "data", "smr", "sources"];
 let currentRoute = null;
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, "");
@@ -476,9 +477,10 @@ function route() {
   const { route: r, params } = parseHash();
   const prev = currentRoute;
   currentRoute = r;
-  ROUTES.forEach(id => ($(`#view-${id}`).hidden = id !== r));
+  const viewId = r === "game" ? "plant" : r;
+  ROUTES.filter(id => id !== "game").forEach(id => ($(`#view-${id}`).hidden = id !== viewId));
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.route === r));
-  $("#plant-controls").hidden = r !== "plant";
+  $("#plant-controls").hidden = viewId !== "plant";
   hoverLabel.hidden = true;
 
   if (r === "home") {
@@ -493,7 +495,9 @@ function route() {
     if (prev !== "home") viewer.resetView(1.3);
     viewer.resume();
     if (prev === null) countUp();
-  } else if (r === "plant") {
+  } else if (r === "plant" || r === "game") {
+    if (r === "game" && tab !== "game") setTab("game");
+    if (r === "plant" && tab === "game") setTab("overview");
     viewer.moveTo(plantHost);
     viewer.setXray(tab === "fail" || tab === "game" ? true : $("#xray-toggle").checked);
     viewer.setInteractive(true);
@@ -501,13 +505,13 @@ function route() {
     viewer.resume();
     const mode = params.get("mode"), part = params.get("part");
     if (mode && (mode === "pwr" || mode === "smr")) setMode(mode);
-    if (part && PARTS[part]) setTimeout(() => selectPart(part), prev === "plant" ? 0 : 350);
-    else if (prev !== "plant" && !selected) viewer.resetView();
+    if (r === "plant" && part && PARTS[part]) setTimeout(() => selectPart(part), prev === "plant" ? 0 : 350);
+    else if (r === "plant" && prev !== "plant" && !selected) viewer.resetView();
   } else {
     viewer.pause();
   }
 
-  const view = $(`#view-${r}`);
+  const view = $(`#view-${viewId}`);
   if (r === "data") {
     if (!chartsBuilt) buildCharts();
     const s = params.get("s");
@@ -520,7 +524,7 @@ function route() {
     if (li) {
       setTimeout(() => { li.scrollIntoView({ behavior: "smooth", block: "center" }); li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 1800); }, 60);
     } else view.scrollTop = 0;
-  } else if (r !== "plant" && prev !== r) view.scrollTop = 0;
+  } else if (viewId !== "plant" && prev !== r) view.scrollTop = 0;
 }
 window.addEventListener("hashchange", route);
 route();
