@@ -22,13 +22,13 @@ export const PWR_PARTS = [
   },
   {
     id: "rods", name: "Control Rods", group: "Primary loop",
-    what: "Rods made of neutron absorbing material that slide in and out of the core.",
+    what: "Clusters of neutron absorbing rods that slide in and out of the core. In this model each of the 15 drive tubes on the vessel head moves one cluster.",
     why: "Inserting them soaks up neutrons and slows the chain reaction. Dropping them fully stops it (a SCRAM).",
     fact: "The NRC describes the PWR reactor vessel as housing the core together with its control rods.", src: "nrc_pwr"
   },
   {
     id: "sg", name: "Steam Generators", group: "Primary loop",
-    what: "Huge heat exchangers. Hot primary water flows through thousands of U shaped tubes and boils the separate secondary water around them into steam.",
+    what: "Huge heat exchangers. Hot primary water enters through the inlet nozzle on the bottom head, flows through thousands of U shaped tubes, and leaves through two pump nozzles. The tubes boil the separate secondary water around them into steam.",
     why: "They keep the radioactive primary water completely separate from the steam that goes to the turbine.",
     fact: "The AP1000 reactor coolant system uses two steam generators. (3D model: my own SolidWorks part.)", src: "nrc_ap1000"
   },
@@ -40,7 +40,7 @@ export const PWR_PARTS = [
   },
   {
     id: "rcp", name: "Reactor Coolant Pumps", group: "Primary loop",
-    what: "Large pumps that push primary water through the core and back to the steam generators.",
+    what: "Canned motor pumps bolted to the bottom of each steam generator. They push primary water back to the reactor through the cold legs.",
     why: "Forced flow carries heat out of the core fast enough to keep the fuel cool at full power.",
     fact: "The AP1000 uses four canned motor pumps, two attached to each steam generator.", src: "nrc_ap1000"
   },
@@ -63,6 +63,12 @@ export const PWR_PARTS = [
     fact: "Same basic machine a coal or gas steam plant uses, just fed by nuclear heat.", src: "nrc_pwr"
   },
   {
+    id: "msr", name: "Moisture Separator Reheaters", group: "Secondary loop",
+    what: "Tanks between the high and low pressure turbines that strip water droplets out of the steam and reheat it.",
+    why: "Wet steam erodes turbine blades and wastes energy. Drying and reheating it protects the LP turbines and raises efficiency.",
+    fact: "The NRC's PWR systems diagram shows the MSR between the HP and LP turbines.", src: "nrc_pwr_diagram"
+  },
+  {
     id: "generator", name: "Electric Generator", group: "Secondary loop",
     what: "A spinning magnetic rotor inside copper windings, on the same shaft as the turbine.",
     why: "It converts the shaft's rotation into grid electricity.",
@@ -75,14 +81,20 @@ export const PWR_PARTS = [
     fact: "Unused steam is exhausted to the condenser and condensed into water.", src: "nrc_pwr"
   },
   {
-    id: "feedpump", name: "Feedwater Pumps", group: "Secondary loop",
-    what: "Pumps that send condensed water back to the steam generators.",
+    id: "feedpump", name: "Condensate & Feedwater Pumps", group: "Secondary loop",
+    what: "Condensate pumps pull water out of the condenser; main feedwater pumps push it at high pressure through a shared header to each steam generator.",
     why: "They close the secondary loop so the same water is boiled again and again.",
-    fact: "Condensate is pumped out, reheated and returned to the steam generator.", src: "nrc_pwr"
+    fact: "Water is pumped out of the condenser by a series of pumps, reheated, and pumped back to the steam generator.", src: "nrc_pwr"
   },
   {
-    id: "tower", name: "Cooling Tower", group: "Site",
-    what: "A hyperbolic tower that cools the condenser's circulating water by evaporation. The plume is water vapor, not smoke.",
+    id: "fwheaters", name: "Feedwater Heaters", group: "Secondary loop",
+    what: "Heat exchangers that warm the feedwater using steam bled from the turbines, in low pressure and high pressure stages.",
+    why: "Preheating the water means less heat is needed in the steam generators, which raises plant efficiency.",
+    fact: "The NRC describes condensate being reheated before it returns to the steam generator.", src: "nrc_pwr"
+  },
+  {
+    id: "tower", name: "Cooling Tower & Circulating Water", group: "Site",
+    what: "Warm water from the condenser is sprayed inside the tower, cools by evaporation, collects in the basin, and is pumped back to the condenser. The plume is water vapor, not smoke.",
     why: "Every thermal plant must reject waste heat. The tower does it without dumping hot water into a river.",
     fact: "Shown in NRC's PWR system diagrams as part of the circulating water system.", src: "nrc_pwr_manual"
   },

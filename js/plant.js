@@ -8,7 +8,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
 const ACCENT = 0x3d91ff;
-const FLOW = { hot: 0xff7043, cold: 0x3d91ff, steam: 0xf2f5f8, feed: 0x6fd3ff, circ: 0x4aa8a0 };
+const FLOW = { hot: 0xff7043, cold: 0x3d91ff, steam: 0xf2f5f8, feed: 0x6fd3ff, circ: 0x4aa8a0, warm: 0xd8955b };
 
 // ---------- materials ----------
 const M = {
@@ -252,29 +252,41 @@ export class PlantViewer {
     // ring band detail
     this._mesh(cr, new THREE.TorusGeometry(R + 0.5, 1.6, 8, 96).rotateX(Math.PI / 2).translate(0, H, 0), M.concreteDark());
 
-    // Reactor vessel (my STL)
+    // ---- Layout (all from the remodeled STLs, see tools/remodel.py) ----
+    // Vessel: file z -> world y = z + 40. Nozzle belt at file z 60 -> world y 100.
+    const VB = 26;                 // vessel bottom
+    const NY = 100;                // hot and cold leg nozzle elevation
+    const HOT_R = 31, COLD_R = 30.5;
+    const C45 = COLD_R / Math.SQRT2;
+    const CRDM = [[0.1, -15.9], [0.1, 16.1], [11.4, 11.4], [11.4, -11.2], [-11.2, 11.5], [-11.2, -11.3], [-15.9, 0.1], [16.1, 0.1],
+      [0, 0], [4.2, -6.8], [8, 0.2], [3.8, 7], [-4.2, 6.8], [-8, -0.2], [-3.8, -7]];
+    // Steam generator local points (right SG; left SG is rotated 180 degrees)
+    const SGB = 108, SGX = 88;
+    this.sgX = SGX;
+    const SGP = { inlet: [-20.74, 2.67], out1: [20.53, 3.46, 0], out2: [0, 3.46, -20.53], feed: [39, 93.54], steam: 132.54 };
+    const FEED_Y = SGB + SGP.feed[1];
+
+    // Reactor vessel (my STL, with hot and cold leg nozzles added)
     const ves = P("vessel", { level: 1, xrayOpacity: 0.28 });
     const vr = this._root(ves);
-    const VB = 26; // vessel bottom elevation
-    this.vesselNozzleY = VB + 86;
-    // concrete cavity / support
     loader.load("models/reactor_vessel.stl", geo => {
       geo.rotateX(-Math.PI / 2);
       geo.computeBoundingBox();
-      const b = geo.boundingBox;
-      geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+      geo.translate(0, -geo.boundingBox.min.y, 0);
       geo = toCreasedNormals(geo, Math.PI / 5);
       const m = this._mesh(vr, geo, M.steel());
       m.position.y = VB;
       this._applyStateInstant();
       this._loaded();
     }, undefined, () => {
-      const m = this._mesh(vr, new THREE.CapsuleGeometry(26, 70, 8, 32).translate(0, 61, 0), M.steel());
+      const m = this._mesh(vr, new THREE.CapsuleGeometry(22, 80, 8, 32).translate(0, 62, 0), M.steel());
       m.position.y = VB;
       this._loaded();
     });
+    // support skirt on the cavity floor
+    this._mesh(vr, new THREE.CylinderGeometry(26, 28, 8, 40).translate(0, VB - 4, 0), M.concreteDark());
 
-    // Core: fuel assemblies + Cherenkov glow
+    // Core: fuel assemblies + Cherenkov glow (below the nozzle belt)
     const core = P("core", { level: 2 });
     const corer = this._root(core);
     const boxes = [];
@@ -285,78 +297,99 @@ export class PlantViewer {
     }
     this._mesh(corer, mergeGeometries(boxes).translate(0, VB + 48, 0), M.fuel());
 
-    // Control rods: partially inserted cluster
+    // Control rods: one rod cluster under each of the 15 drive tubes on the vessel head
     const rods = P("rods", { level: 2 });
     const rr = this._root(rods);
     const rg = [];
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
-      if (Math.hypot(i, j) > 2.3) continue;
-      rg.push(new THREE.CylinderGeometry(0.8, 0.8, 62, 8).translate(i * 6.2, 0, j * 6.2));
+    const coreTop = VB + 68;
+    for (const [x, z] of CRDM) {
+      rg.push(new THREE.CylinderGeometry(0.6, 0.6, 50, 6).translate(x, coreTop + 25 + 2, z));          // drive shaft up to the head
+      rg.push(new THREE.BoxGeometry(3.6, 0.8, 0.8).translate(x, coreTop + 2, z));                     // spider
+      rg.push(new THREE.BoxGeometry(0.8, 0.8, 3.6).translate(x, coreTop + 2, z));
+      for (const [dx, dz] of [[1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4]])
+        rg.push(new THREE.CylinderGeometry(0.42, 0.42, 22, 6).translate(x + dx, coreTop - 9, z + dz));  // rodlets, half inserted
     }
-    rg.push(new THREE.CylinderGeometry(15, 15, 2, 24).translate(0, 31, 0));
-    this._mesh(rr, mergeGeometries(rg).translate(0, VB + 88, 0), M.rods());
+    this._mesh(rr, mergeGeometries(rg), M.rods());
 
-    // Steam generators (my STL), two loops
+    // Steam generators (my STL, rotated so its hot inlet faces the vessel, plus a second pump nozzle)
     const sg = P("sg", { level: 1 });
-    const SGB = 92;
-    this.sgX = 88;
-    const sgRoots = [this._root(sg)];
+    const sgRoot = this._root(sg);
     loader.load("models/Steam_Generator.stl", geo => {
       geo.rotateX(-Math.PI / 2);
-      geo.translate(-12, 8.54, -15);
+      geo.computeBoundingBox();
+      geo.translate(0, -geo.boundingBox.min.y, 0);
       geo = toCreasedNormals(geo, Math.PI / 5);
-      for (const sx of [-1, 1]) {
-        const m = this._mesh(sgRoots[0], geo, M.steel());
-        m.position.set(sx * this.sgX, SGB, 0);
-        m.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      for (const sx of [1, -1]) {
+        const m = this._mesh(sgRoot, geo, M.steel());
+        m.position.set(sx * SGX, SGB, 0);
+        m.rotation.y = sx > 0 ? 0 : Math.PI;
       }
       this._applyStateInstant();
       this._loaded();
     }, undefined, () => {
-      for (const sx of [-1, 1]) {
-        const m = this._mesh(sgRoots[0], new THREE.CapsuleGeometry(22, 90, 8, 32).translate(0, 67, 0), M.steel());
-        m.position.set(sx * this.sgX, SGB, 0);
-      }
+      for (const sx of [1, -1]) this._mesh(sgRoot, new THREE.CapsuleGeometry(22, 90, 8, 32).translate(sx * SGX, SGB + 67, 0), M.steel());
       this._loaded();
     });
+    // SG supports
+    const sup = [];
+    for (const sx of [1, -1]) for (const [dx, dz] of [[14, 14], [-14, 14], [14, -14], [-14, -14]])
+      sup.push(new THREE.CylinderGeometry(1.6, 1.6, SGB - 6, 8).translate(sx * SGX + dx, (SGB - 6) / 2 + 6, dz));
+    this._mesh(sgRoot, mergeGeometries(sup), M.steelDark());
 
-    // Pressurizer
+    // Mirror helper for the left loop (180 degree rotation about the vertical axis)
+    const L = (p, sx) => (sx > 0 ? p : [-p[0], p[1], -p[2]]);
+
+    // Pressurizer, with its surge line into the right hot leg
     const pzr = P("pressurizer", { level: 1 });
     const pr = this._root(pzr);
     this._mesh(pr, new THREE.CapsuleGeometry(12, 62, 8, 32).translate(48, 168, -72), M.steel());
-    this._mesh(pr, new THREE.CylinderGeometry(16, 16, 4, 32).translate(48, 132, -72), M.steelDark());
-    this._pipe(pr, [[48, 126, -72], [48, 116, -72], [48, 116, -20], [60, 116, 0]], 2.4, M.pipe());
+    this._mesh(pr, new THREE.CylinderGeometry(16, 16, 4, 32).translate(48, 131, -72), M.steelDark());
+    this._mesh(pr, new THREE.CylinderGeometry(1.4, 1.4, 12, 8).translate(52, 216, -70), M.steelDark()); // relief valve line
+    this._pipe(pr, [[48, 125, -72], [48, 116, -72], [48, 116, -16], [44, 116, 0], [44, NY + 6, 0]], 2.4, M.pipe());
 
-    // Reactor coolant pumps: two canned pumps under each SG
+    // Reactor coolant pumps: canned motor pumps hung from each SG's channel head
     const rcp = P("rcp", { level: 1 });
     const rcr = this._root(rcp);
-    this.pumpPos = [];
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const x = sx * (this.sgX - 20), z = sz * 22, y = 78;
-      this.pumpPos.push([x, y, z, sx, sz]);
-      this._mesh(rcr, new THREE.CylinderGeometry(8, 8, 26, 24).translate(x, y, z), M.paintBlue());
-      this._mesh(rcr, new THREE.CylinderGeometry(9.5, 9.5, 4, 24).translate(x, y + 13, z), M.steelDark());
-      this._mesh(rcr, new THREE.CylinderGeometry(6, 6, 10, 20).translate(x, y - 16, z), M.steelDark());
+    const pumps = [];
+    for (const sx of [1, -1]) {
+      for (const key of ["out1", "out2"]) {
+        const o = SGP[key];
+        const dir = [Math.sign(o[0]), 0, Math.sign(o[2])];
+        const c = L([SGX + o[0] + dir[0] * 4, SGB + o[1] - 4, o[2] + dir[2] * 4], sx);
+        pumps.push({ c, sx, key });
+        this._mesh(rcr, new THREE.SphereGeometry(7.5, 24, 16).translate(c[0], c[1], c[2]), M.paintBlue());
+        this._mesh(rcr, new THREE.CylinderGeometry(6.2, 6.2, 22, 24).translate(c[0], c[1] - 16, c[2]), M.paintBlue());
+        this._mesh(rcr, new THREE.CylinderGeometry(7.4, 7.4, 2.4, 24).translate(c[0], c[1] - 27, c[2]), M.steelDark());
+      }
     }
 
-    // Primary loop: hot legs (vessel to SG) and cold legs (pumps to vessel)
+    // Primary loop: hot legs (vessel -> SG inlet) and cold legs (pumps -> vessel)
     const loop = P("loop", { level: 1 });
     const lr = this._root(loop);
-    const ny = this.vesselNozzleY;
-    for (const sx of [-1, 1]) {
-      this._pipe(lr, [[sx * 26, ny, 0], [sx * 70, ny, 0], [sx * 78, ny, 0], [sx * 78, SGB + 4, 0]], 6.5, M.pipe(), FLOW.hot);
+    const inX = SGX + SGP.inlet[0], inY = SGB + SGP.inlet[1];
+    for (const sx of [1, -1]) {
+      const rise = inY - NY;
+      this._pipe(lr, [L([HOT_R - 1, NY, 0], sx), L([inX - rise, NY, 0], sx), L([inX + 1.5, inY + 1.5, 0], sx)], 6.5, M.pipe(), FLOW.hot);
     }
-    for (const [x, y, z, sx, sz] of this.pumpPos) {
-      this._pipe(lr, [[x, y - 20, z], [x, y - 26, z], [sx * 46, y - 26, z], [sx * 46, ny - 6, sz * 12], [sx * 24, ny - 6, sz * 12]], 4.8, M.pipe(), FLOW.cold);
-      this._pipe(lr, [[sx * (this.sgX - 6), SGB + 2, sz * 8], [x, SGB + 2, z], [x, y + 15, z]], 4.4, M.pipe(), FLOW.cold);
+    for (const p of pumps) {
+      const [x, y, z] = p.c;
+      const s = p.sx;
+      const nz = p.key === "out1" ? 1 : -1;              // which cold nozzle this pump feeds
+      const end = [s * (C45 - 0.5), NY, s * nz * (C45 - 0.5)];
+      const app = [s * (C45 + 8), NY, s * nz * (C45 + 8)];
+      if (p.key === "out1") {
+        this._pipe(lr, [[x, y, z], [x, y, z + s * 34], [s * 40, y, s * 34], app, end], 4.8, M.pipe(), FLOW.cold);
+      } else {
+        this._pipe(lr, [[x, y, z], [x - s * 22, y, z], [s * 42, y, z], app, end], 4.8, M.pipe(), FLOW.cold);
+      }
     }
 
-    // Main steam lines: SG tops -> out through containment -> turbine
+    // Main steam lines: SG top nozzles -> out through containment -> HP turbine
     const msl = P("steamline", { level: 1 });
     const mr = this._root(msl);
-    const sgTop = SGB + 132;
-    this._pipe(mr, [[this.sgX, sgTop, 0], [this.sgX, sgTop + 14, 0], [this.sgX + 30, sgTop + 14, 0], [190, sgTop + 14, 10], [250, sgTop + 14, 10], [250, 112, 10], [262, 112, 10]], 4.6, M.pipe(), FLOW.steam);
-    this._pipe(mr, [[-this.sgX, sgTop, 0], [-this.sgX, sgTop + 24, 0], [-this.sgX, sgTop + 24, -12], [190, sgTop + 24, -12], [240, sgTop + 24, -12], [240, 112, -12], [262, 112, -12]], 4.6, M.pipe(), FLOW.steam);
+    const sgTop = SGB + SGP.steam;
+    this._pipe(mr, [[SGX, sgTop - 1, 0], [SGX, sgTop + 12, 0], [SGX + 30, sgTop + 12, 0], [190, sgTop + 12, 10], [250, sgTop + 12, 10], [250, 112, 10], [264, 112, 10]], 4.6, M.pipe(), FLOW.steam);
+    this._pipe(mr, [[-SGX, sgTop - 1, 0], [-SGX, sgTop + 24, 0], [-SGX, sgTop + 24, -12], [190, sgTop + 24, -12], [240, sgTop + 24, -12], [240, 112, -12], [264, 112, -12]], 4.6, M.pipe(), FLOW.steam);
 
     // Turbine hall (glass shell, structure only)
     const hall = P("hall", { level: 0, xrayOpacity: 0.35 });
@@ -386,8 +419,15 @@ export class PlantViewer {
     this._mesh(tr, casing(322, 54, 20, 29), M.paintGreen());
     this._mesh(tr, casing(386, 54, 20, 29), M.paintGreen());
     this._mesh(tr, new THREE.CylinderGeometry(3, 3, 200, 12).rotateZ(Math.PI / 2).translate(380, TY, 0), M.steel());
-    // crossover pipes
-    this._pipe(tr, [[290, TY + 18, 0], [290, TY + 40, 0], [413, TY + 40, 0], [413, TY + 26, 0]], 4, M.pipe(), FLOW.steam);
+
+    // Moisture separator reheaters: dry and reheat HP exhaust before the LP turbines
+    const msr = P("msr", { level: 1 });
+    const msrr = this._root(msr);
+    this._mesh(msrr, new THREE.CapsuleGeometry(9, 70, 8, 24).rotateZ(Math.PI / 2).translate(342, 100, -52), M.paintGray());
+    for (const x of [318, 366]) this._mesh(msrr, new THREE.BoxGeometry(4, 30, 14).translate(x, 76, -52), M.steelDark());
+    this._pipe(msrr, [[292, TY + 17, 0], [292, 128, 0], [292, 128, -52], [304, 128, -52], [304, 107, -52]], 3.6, M.pipe(), FLOW.steam);
+    this._pipe(msrr, [[372, 107, -52], [372, 132, -52], [349, 132, -52], [349, 132, 0], [349, TY + 27, 0]], 3.6, M.pipe(), FLOW.steam);
+    this._pipe(msrr, [[380, 107, -52], [380, 138, -52], [413, 138, -52], [413, 138, 0], [413, TY + 27, 0]], 3.6, M.pipe(), FLOW.steam);
 
     // Generator
     const gen = P("generator", { level: 1 });
@@ -401,20 +441,39 @@ export class PlantViewer {
     const cnr = this._root(cond);
     this._mesh(cnr, new THREE.BoxGeometry(120, 46, 56).translate(378, 30, 0), M.paintGray());
     this._mesh(cnr, new THREE.BoxGeometry(124, 4, 60).translate(378, 54, 0), M.steelDark());
+    for (const z of [-14, 14]) this._mesh(cnr, new THREE.CylinderGeometry(9, 9, 6, 24).rotateZ(Math.PI / 2).translate(441, 30, z), M.steelDark()); // water boxes
 
-    // Feedwater pumps + return line to SGs
+    // Condensate + main feedwater pumps, and the feedwater header and lines back to the SGs
     const fw = P("feedpump", { level: 1 });
     const fr = this._root(fw);
-    for (const z of [42, -42]) {
-      this._mesh(fr, new THREE.CylinderGeometry(7, 7, 20, 20).rotateZ(Math.PI / 2).translate(300, 14, z), M.paintBlue());
-      this._mesh(fr, new THREE.BoxGeometry(14, 10, 14).translate(318, 9, z), M.steelDark());
+    const vpump = (x, z) => {
+      this._mesh(fr, new THREE.CylinderGeometry(5, 5, 16, 20).translate(x, 10, z), M.paintBlue());
+      this._mesh(fr, new THREE.CylinderGeometry(4, 4, 10, 20).translate(x, 23, z), M.steelDark());
+    };
+    vpump(458, 40); vpump(472, 40);                                   // condensate pumps
+    for (const z of [50, 66]) {                                       // main feedwater pumps
+      this._mesh(fr, new THREE.CylinderGeometry(6.5, 6.5, 18, 20).rotateZ(Math.PI / 2).translate(300, 12, z), M.paintBlue());
+      this._mesh(fr, new THREE.BoxGeometry(14, 10, 12).translate(316, 9, z), M.steelDark());
     }
-    this._pipe(fr, [[340, 20, 28], [340, 14, 42], [310, 14, 42]], 2.6, M.pipe(), FLOW.feed);
-    this._pipe(fr, [[340, 20, -28], [340, 14, -42], [310, 14, -42]], 2.6, M.pipe(), FLOW.feed);
-    this._pipe(fr, [[290, 14, 42], [200, 14, 42], [200, 150, 42], [this.sgX + 26, 150, 42], [this.sgX + 26, 150, 14]], 3, M.pipe(), FLOW.feed);
-    this._pipe(fr, [[290, 14, -42], [210, 14, -42], [210, 165, -42], [-this.sgX, 165, -42], [-this.sgX, 165, -18]], 3, M.pipe(), FLOW.feed);
+    this._pipe(fr, [[410, 8, 28], [410, 4, 40], [465, 4, 40], [465, 6, 40]], 2.4, M.pipe(), FLOW.feed);            // hotwell -> condensate pumps
+    this._pipe(fr, [[465, 26, 40], [465, 26, 58], [446, 26, 58]], 2.4, M.pipe(), FLOW.feed);                           // -> LP heaters
+    this._pipe(fr, [[364, 24, 58], [340, 24, 58], [326, 12, 58], [323, 12, 50]], 2.4, M.pipe(), FLOW.feed);            // -> feed pumps
+    this._pipe(fr, [[326, 12, 58], [323, 12, 66]], 2.4, M.pipe());
+    this._pipe(fr, [[291, 12, 50], [280, 12, 50], [280, 34, 52]], 2.6, M.pipe(), FLOW.feed);                           // -> HP heaters
+    this._pipe(fr, [[291, 12, 66], [280, 12, 66], [280, 34, 64]], 2.6, M.pipe());
+    // header outside the turbine hall, then one line to each SG feedwater nozzle
+    this._pipe(fr, [[238, 40, 58], [215, 40, 58], [215, 40, -40]], 3.2, M.pipe(), FLOW.feed);
+    this._pipe(fr, [[215, 40, 20], [215, FEED_Y, 20], [142, FEED_Y, 20], [142, FEED_Y, 0], [SGX + SGP.feed[0] - 1, FEED_Y, 0]], 3, M.pipe(), FLOW.feed);
+    this._pipe(fr, [[215, 40, -40], [215, FEED_Y + 14, -40], [-140, FEED_Y + 14, -40], [-140, FEED_Y + 14, 0], [-140, FEED_Y, 0], [-(SGX + SGP.feed[0] - 1), FEED_Y, 0]], 3, M.pipe(), FLOW.feed);
 
-    // Cooling tower (hyperboloid) + circulating water
+    // Feedwater heaters: LP heaters after the condensate pumps, HP heaters after the feed pumps
+    const fwh = P("fwheaters", { level: 1 });
+    const fhr = this._root(fwh);
+    this._mesh(fhr, new THREE.CapsuleGeometry(7, 70, 8, 20).rotateZ(Math.PI / 2).translate(405, 24, 58), M.paintGray());
+    this._mesh(fhr, new THREE.CapsuleGeometry(8, 42, 8, 20).rotateZ(Math.PI / 2).translate(262, 40, 58), M.paintGray());
+    for (const [x, y] of [[385, 14], [425, 14], [250, 26], [274, 26]]) this._mesh(fhr, new THREE.BoxGeometry(3, y === 14 ? 12 : 28, 12).translate(x, y === 14 ? 9 : 14, 58), M.steelDark());
+
+    // Cooling tower (hyperboloid) + circulating water system
     const tow = P("tower", { level: 1 });
     const twr = this._root(tow);
     const TX = 720, TZ = -60;
@@ -434,8 +493,17 @@ export class PlantViewer {
       legs.push(new THREE.CylinderGeometry(1.6, 1.6, 16, 6).translate(TX + Math.cos(a) * 116, 8, TZ + Math.sin(a) * 116));
     }
     this._mesh(twr, mergeGeometries(legs), M.concreteDark());
-    this._pipe(twr, [[438, 20, -20], [520, 8, -20], [600, 8, -60], [640, 8, -60]], 5, M.paintGray(), FLOW.circ);
-    this._pipe(twr, [[438, 40, 20], [540, 40, 40], [700, 40, 40], [720, 40, 10]], 5, M.paintGray(), FLOW.circ);
+    this._mesh(twr, new THREE.CylinderGeometry(122, 122, 3, 72).translate(TX, 1.5, TZ), M.water());                   // cold water basin
+    this._mesh(twr, new THREE.TorusGeometry(58, 2.2, 8, 72).rotateX(Math.PI / 2).translate(TX, 58, TZ), M.paintGray()); // hot water spray ring
+    this._mesh(twr, mergeGeometries([0, 1, 2, 3].map(k => new THREE.CylinderGeometry(1.8, 1.8, 116, 8).rotateZ(Math.PI / 2).rotateY(k * Math.PI / 4).translate(TX, 58, TZ))), M.paintGray());
+    // warm water: condenser -> tower spray ring
+    this._pipe(twr, [[444, 36, 14], [454, 36, 14], [454, 36, 44], [620, 36, 44], [690, 36, -20], [TX, 36, TZ], [TX, 56, TZ]], 5, M.paintGray(), FLOW.warm);
+    // cooled water: basin -> circulating water pumps -> condenser
+    this._pipe(twr, [[640, 4, -30], [590, 4, -46], [470, 4, -46], [454, 4, -14], [454, 22, -14], [444, 22, -14]], 5, M.paintGray(), FLOW.circ);
+    for (const x of [540, 560]) {
+      this._mesh(twr, new THREE.CylinderGeometry(6, 6, 14, 20).translate(x, 9, -46), M.paintBlue());
+      this._mesh(twr, new THREE.CylinderGeometry(4.5, 4.5, 12, 20).translate(x, 22, -46), M.steelDark());
+    }
     this._plume("pwr", new THREE.Vector3(TX, 300, TZ), 62, 1.0);
 
     // Spent fuel pool inside a fuel handling building
@@ -452,7 +520,7 @@ export class PlantViewer {
     this._mesh(fbr, new THREE.BoxGeometry(130, 90, 100).translate(FX, 45, FZ), M.concrete(), { edges: true });
     this._mesh(fbr, new THREE.BoxGeometry(30, 70, 70).translate(FX, 35, FZ + 82), M.concrete(), { edges: true });
 
-    this.pwrPartOrder = ["containment", "vessel", "core", "rods", "sg", "pressurizer", "rcp", "loop", "steamline", "turbine", "generator", "condenser", "feedpump", "tower", "fuelpool"];
+    this.pwrPartOrder = ["containment", "vessel", "core", "rods", "sg", "pressurizer", "rcp", "loop", "steamline", "turbine", "msr", "generator", "condenser", "feedpump", "fwheaters", "tower", "fuelpool"];
   }
 
   // ---------- SMR (integral PWR, six modules in a shared pool) ----------

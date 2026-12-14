@@ -81,6 +81,13 @@ export const FAILURES = {
     guard: "Overspeed protection, vibration monitoring and steam bypass to the condenser.",
     event: "At TMI the turbine generator tripped first, then the reactor shut down automatically.", src: "nrc_tmi"
   },
+  msr: {
+    sev: 2,
+    happens: "Drains back up or reheater tubes leak, so wetter, cooler steam reaches the LP turbines.",
+    worst: "Blade erosion and lower efficiency; operators reduce power or trip the turbine.",
+    guard: "Level controls on the drains and turbine vibration monitoring.",
+    event: "The MSR sits between the HP and LP turbines in the NRC's PWR diagram.", src: "nrc_pwr_diagram"
+  },
   generator: {
     sev: 1,
     happens: "A winding, exciter or cooling fault stops the generator.",
@@ -101,6 +108,13 @@ export const FAILURES = {
     worst: "Steam generators boil dry and can't remove heat from the reactor.",
     guard: "Separate auxiliary (emergency) feedwater pumps start automatically.",
     event: "Three Mile Island began with a failure that stopped the main feedwater pumps.", src: "nrc_tmi"
+  },
+  fwheaters: {
+    sev: 2,
+    happens: "A heater tube leaks or a heater is taken out of service.",
+    worst: "Colder feedwater reaches the steam generators, so efficiency drops and power may be reduced.",
+    guard: "Heaters can be bypassed and isolated one at a time.",
+    event: "Condensate is reheated before returning to the steam generator.", src: "nrc_pwr"
   },
   tower: {
     sev: 1,
@@ -225,6 +239,8 @@ export const SCENARIOS = {
     { answer: "generator", prompt: "The turbine is spinning at full speed, but no electricity reaches the grid and the exciter shows a fault.", why: "The generator turns shaft rotation into electricity. No generator, no power.", src: "nrc_pwr" },
     { answer: "fuelpool", prompt: "Used fuel stored on site is warming up, and its water level is slowly dropping after a cooling pump failed.", why: "Spent fuel sits in a pool that needs cooling. It became a major NRC focus after Fukushima.", src: "nrc_fukushima_actions" },
     { answer: "steamline", prompt: "Workers report a loud steam leak in the pipe run between containment and the turbine building.", why: "The main steam lines carry steam from the steam generators to the turbine.", src: "nrc_pwr" },
+    { answer: "fwheaters", prompt: "Feedwater reaching the steam generators is much colder than normal, and plant efficiency just dropped.", why: "Feedwater heaters preheat the water using turbine steam before it goes back to the steam generators.", src: "nrc_pwr" },
+    { answer: "msr", prompt: "Inspectors find water droplet erosion on the low pressure turbine blades. The steam entering them is too wet.", why: "Moisture separator reheaters dry and reheat steam between the HP and LP turbines.", src: "nrc_pwr_diagram" },
     { answer: "loop", prompt: "Containment humidity and sump level are rising fast. Water is spraying from a large primary pipe near the vessel.", why: "A break in the hot or cold leg is a loss of coolant accident.", src: "nrc_pwr_manual" }
   ],
   smr: [

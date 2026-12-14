@@ -107,6 +107,11 @@ export const SOURCES = {
     title: "Introduction to PWR Generating Systems (pressurizer keeps >500 °F coolant from boiling)",
     url: "https://www.nrc.gov/docs/ML1122/ML11223A195.pdf"
   },
+  nrc_pwr_diagram: {
+    org: "NRC Technical Training Center",
+    title: "Reactor Concepts Manual, PWR Systems diagram (feedwater heaters, moisture separator reheater, condensate, main feed and circulating water pumps)",
+    url: "https://www.nrc.gov/docs/ML2401/ML24011A028.pdf"
+  },
   nrc_ap1000: {
     org: "NRC Technical Training Center",
     title: "AP1000 Reactor Coolant System: two steam generators, four canned motor pumps",
