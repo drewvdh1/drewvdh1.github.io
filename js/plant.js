@@ -681,6 +681,20 @@ export class PlantViewer {
     this.ray = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
     let down = null;
+    // Custom zoom: proportional to how far you scroll or pinch (OrbitControls r160 zooms a fixed step per event).
+    this.controls.enableZoom = false;
+    el.addEventListener("wheel", e => {
+      if (!this.interactive) return;
+      e.preventDefault();
+      this.camAnim = null;
+      this.autoSpin = false;
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 400;
+      const k = e.ctrlKey ? 0.01 : 0.0022; // ctrlKey = trackpad pinch
+      const off = this.camera.position.clone().sub(this.controls.target);
+      const len = THREE.MathUtils.clamp(off.length() * Math.exp(dy * k), this.controls.minDistance, this.controls.maxDistance);
+      this.camera.position.copy(this.controls.target).add(off.setLength(len));
+    }, { passive: false });
     el.addEventListener("pointermove", e => {
       const r = el.getBoundingClientRect();
       this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
