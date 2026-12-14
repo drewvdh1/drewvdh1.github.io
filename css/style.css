@@ -270,7 +270,7 @@ input[type=range] { flex: 1; max-width: 380px; accent-color: var(--accent); }
 #mode-chip b { color: #fff; font-weight: 600; }
 #mode-chip span { display: block; font-size: 12.5px; color: var(--muted); }
 #loading { top: auto; bottom: 15px; left: auto; right: 15px; }
-#view-hint { position: absolute; bottom: 16px; right: 18px; font-size: 12px; color: #7c858f; pointer-events: none; }
+#view-hint { position: absolute; bottom: 16px; right: 18px; font-size: 12px; color: #7c858f; pointer-events: none; background: rgba(15,17,19,0.6); padding: 4px 8px; border-radius: 6px; }
 #hover-label {
   position: fixed; pointer-events: none; z-index: 40; background: #0b0d10ee; border: 1px solid var(--accent);
   color: #fff; padding: 7px 11px; border-radius: 7px; font-size: 13px; box-shadow: 0 0 12px #3d91ff55; white-space: nowrap;
@@ -310,7 +310,7 @@ input[type=range] { flex: 1; max-width: 380px; accent-color: var(--accent); }
   #sidebar { width: 100%; flex: none; padding: 12px 14px; gap: 10px; }
   .mode-blurb, .legend, .hint-small, #plant-controls > .label { display: none; }
   #desc-card { left: 10px; bottom: 10px; padding: 14px 16px; }
-  #view-hint { display: none; }
+  #view-hint { font-size: 11px; bottom: 8px; right: 8px; }
   #nav { flex-direction: row; overflow-x: auto; }
   #nav a { white-space: nowrap; padding: 8px 12px; }
   #nav a:hover { transform: none; }

@@ -106,7 +106,7 @@ export const FAILURES = {
     sev: 3,
     happens: "Main feedwater pumps trip, so steam generators stop getting water.",
     worst: "Steam generators boil dry and can't remove heat from the reactor.",
-    guard: "Separate auxiliary (emergency) feedwater pumps start automatically.",
+    guard: "Startup feedwater pumps can take over, and the passive residual heat removal system cools the core with no pumps at all.",
     event: "Three Mile Island began with a failure that stopped the main feedwater pumps.", src: "nrc_tmi"
   },
   fwheaters: {
@@ -115,6 +115,20 @@ export const FAILURES = {
     worst: "Colder feedwater reaches the steam generators, so efficiency drops and power may be reduced.",
     guard: "Heaters can be bypassed and isolated one at a time.",
     event: "Condensate is reheated before returning to the steam generator.", src: "nrc_pwr"
+  },
+  sufw: {
+    sev: 3,
+    happens: "The startup feedwater pumps fail or the storage tank runs dry.",
+    worst: "The active backup for feeding the steam generators is gone, so passive cooling has to carry the load.",
+    guard: "Two pumps, plus the passive residual heat removal system behind them.",
+    event: "In most PWRs this job belongs to auxiliary feedwater trains, typically motor driven pumps in one division and a turbine driven pump in the other.", src: "inl_afw"
+  },
+  prhr: {
+    sev: 4,
+    happens: "Its valves fail to open, or the tank's water heats up and boils off over a long event.",
+    worst: "If startup feedwater is also lost, decay heat has nowhere to go and the core can overheat.",
+    guard: "Valves that open on loss of power, and a tank sized for about 72 hours of cooling after shutdown.",
+    event: "A design requirement for passive decay heat removal is enough water for 72 hours of operation after SCRAM.", src: "nrc_prhr_72h"
   },
   tower: {
     sev: 1,
@@ -241,6 +255,8 @@ export const SCENARIOS = {
     { answer: "steamline", prompt: "Workers report a loud steam leak in the pipe run between containment and the turbine building.", why: "The main steam lines carry steam from the steam generators to the turbine.", src: "nrc_pwr" },
     { answer: "fwheaters", prompt: "Feedwater reaching the steam generators is much colder than normal, and plant efficiency just dropped.", why: "Feedwater heaters preheat the water using turbine steam before it goes back to the steam generators.", src: "nrc_pwr" },
     { answer: "msr", prompt: "Inspectors find water droplet erosion on the low pressure turbine blades. The steam entering them is too wet.", why: "Moisture separator reheaters dry and reheat steam between the HP and LP turbines.", src: "nrc_pwr_diagram" },
+    { answer: "sufw", prompt: "Main feedwater just tripped. We need an active pump to keep water going to the steam generators while we shut down.", why: "The startup feedwater pumps draw from the condensate storage tank and feed the steam generators when main feedwater is lost.", src: "nrc_sufw" },
+    { answer: "prhr", prompt: "All AC power is lost. Water in the big tank inside containment is warming up as it pulls decay heat from the reactor.", why: "The passive residual heat removal heat exchanger dumps decay heat into that tank by natural circulation, no power needed.", src: "nrc_ap1000_passive" },
     { answer: "loop", prompt: "Containment humidity and sump level are rising fast. Water is spraying from a large primary pipe near the vessel.", why: "A break in the hot or cold leg is a loss of coolant accident.", src: "nrc_pwr_manual" }
   ],
   smr: [

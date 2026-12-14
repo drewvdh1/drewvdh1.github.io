@@ -93,6 +93,18 @@ export const PWR_PARTS = [
     fact: "The NRC describes condensate being reheated before it returns to the steam generator.", src: "nrc_pwr"
   },
   {
+    id: "sufw", name: "Startup Feedwater & Storage Tank", group: "Emergency cooling",
+    what: "Motor driven pumps that feed the steam generators from a condensate storage tank during startup, shutdown, or if main feedwater is lost.",
+    why: "Most PWRs have a safety grade version of this called auxiliary (emergency) feedwater, usually with motor and turbine driven pumps. The AP1000 keeps this as an active backup and relies on passive cooling for safety.",
+    fact: "If main feedwater is lost, feedwater flow is maintained by the startup feedwater system.", src: "nrc_sufw"
+  },
+  {
+    id: "prhr", name: "Passive Residual Heat Removal", group: "Emergency cooling",
+    what: "A C shaped tube bundle sitting in a big water tank inside containment. Hot reactor water flows in from a hot leg, cools in the tank, and sinks back to a steam generator by natural circulation.",
+    why: "It is the AP1000's replacement for emergency feedwater: it removes decay heat with no pumps and no AC power.",
+    fact: "The NRC treats this heat exchanger as the AP1000 equivalent of a standard PWR's auxiliary feedwater system. Both remove decay heat.", src: "nrc_prhr_afw"
+  },
+  {
     id: "tower", name: "Cooling Tower & Circulating Water", group: "Site",
     what: "Warm water from the condenser is sprayed inside the tower, cools by evaporation, collects in the basin, and is pumped back to the condenser. The plume is water vapor, not smoke.",
     why: "Every thermal plant must reject waste heat. The tower does it without dumping hot water into a river.",

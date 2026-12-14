@@ -473,6 +473,43 @@ export class PlantViewer {
     this._mesh(fhr, new THREE.CapsuleGeometry(8, 42, 8, 20).rotateZ(Math.PI / 2).translate(262, 40, 58), M.paintGray());
     for (const [x, y] of [[385, 14], [425, 14], [250, 26], [274, 26]]) this._mesh(fhr, new THREE.BoxGeometry(3, y === 14 ? 12 : 28, 12).translate(x, y === 14 ? 9 : 14, 58), M.steelDark());
 
+
+    // AP1000 emergency heat removal: passive residual heat removal (PRHR) heat exchanger in the
+    // in-containment refueling water storage tank (IRWST). Standby, so no flow dots.
+    const prhr = P("prhr", { level: 1 });
+    const phr = this._root(prhr);
+    const IX = -20, IZ = 92;
+    this._mesh(phr, new THREE.BoxGeometry(96, 40, 44).translate(IX, 132, IZ), M.water(), { shadow: false });
+    const tankWalls = [
+      new THREE.BoxGeometry(100, 44, 2).translate(IX, 132, IZ - 23), new THREE.BoxGeometry(100, 44, 2).translate(IX, 132, IZ + 23),
+      new THREE.BoxGeometry(2, 44, 46).translate(IX - 49, 132, IZ), new THREE.BoxGeometry(2, 44, 46).translate(IX + 49, 132, IZ),
+      new THREE.BoxGeometry(100, 2, 46).translate(IX, 110, IZ)
+    ];
+    this._mesh(phr, mergeGeometries(tankWalls), (() => { const mm = M.steel(); mm.transparent = true; mm.opacity = 0.35; return mm; })());
+    const cTubes = [];
+    for (let k = 0; k < 5; k++) {
+      const z = IZ - 10 + k * 5;
+      const c = roundedPath([[IX - 30, 146, z], [IX + 26, 146, z], [IX + 26, 118, z], [IX - 30, 118, z]], 7);
+      cTubes.push(new THREE.TubeGeometry(c, 80, 1.1, 8, false));
+    }
+    cTubes.push(new THREE.CylinderGeometry(3, 3, 32, 12).translate(IX - 30, 132, IZ));
+    this._mesh(phr, mergeGeometries(cTubes), M.steel());
+    this._pipe(phr, [[-44, NY + 6, 0], [-44, 158, 0], [-44, 158, IZ - 10], [IX - 30, 158, IZ - 10], [IX - 30, 148, IZ - 10]], 2.6, M.pipe());
+    this._pipe(phr, [[IX - 30, 116, IZ], [IX - 30, 70, IZ], [-96, 70, 60], [-96, 70, 10], [-96, 98, 6], [-93, 106, 4]], 2.6, M.pipe());
+
+    // Startup feedwater pumps and condensate storage tank (AP1000's active, non safety backup feed)
+    const sufw = P("sufw", { level: 1 });
+    const sfr = this._root(sufw);
+    this._mesh(sfr, new THREE.CylinderGeometry(22, 22, 58, 40).translate(176, 29, 128), M.paintGray());
+    this._mesh(sfr, new THREE.CylinderGeometry(23, 23, 2, 40).translate(176, 59, 128), M.steelDark());
+    for (const x of [206, 222]) {
+      this._mesh(sfr, new THREE.CylinderGeometry(5.5, 5.5, 14, 20).rotateZ(Math.PI / 2).translate(x, 9, 104), M.paintBlue());
+      this._mesh(sfr, new THREE.BoxGeometry(10, 8, 10).translate(x, 6, 114), M.steelDark());
+    }
+    this._pipe(sfr, [[190, 8, 118], [190, 8, 104], [199, 9, 104]], 2.4, M.pipe());
+    this._pipe(sfr, [[229, 9, 104], [234, 9, 104], [234, 70, 104], [234, 70, 20], [218, 70, 20]], 2.4, M.pipe());
+    this._pipe(sfr, [[234, 70, 20], [234, 70, -40], [218, 70, -40]], 2.4, M.pipe());
+
     // Cooling tower (hyperboloid) + circulating water system
     const tow = P("tower", { level: 1 });
     const twr = this._root(tow);
@@ -520,7 +557,7 @@ export class PlantViewer {
     this._mesh(fbr, new THREE.BoxGeometry(130, 90, 100).translate(FX, 45, FZ), M.concrete(), { edges: true });
     this._mesh(fbr, new THREE.BoxGeometry(30, 70, 70).translate(FX, 35, FZ + 82), M.concrete(), { edges: true });
 
-    this.pwrPartOrder = ["containment", "vessel", "core", "rods", "sg", "pressurizer", "rcp", "loop", "steamline", "turbine", "msr", "generator", "condenser", "feedpump", "fwheaters", "tower", "fuelpool"];
+    this.pwrPartOrder = ["containment", "vessel", "core", "rods", "sg", "pressurizer", "rcp", "loop", "steamline", "turbine", "msr", "generator", "condenser", "feedpump", "fwheaters", "sufw", "prhr", "tower", "fuelpool"];
   }
 
   // ---------- SMR (integral PWR, six modules in a shared pool) ----------

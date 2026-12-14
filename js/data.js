@@ -112,6 +112,36 @@ export const SOURCES = {
     title: "Reactor Concepts Manual, PWR Systems diagram (feedwater heaters, moisture separator reheater, condensate, main feed and circulating water pumps)",
     url: "https://www.nrc.gov/docs/ML2401/ML24011A028.pdf"
   },
+  nrc_afw_srp: {
+    org: "NRC Standard Review Plan 10.4.9",
+    title: "Auxiliary Feedwater System (PWR): startup, hot standby and shutdown feed; emergency decay heat removal from the condensate storage tank",
+    url: "https://www.nrc.gov/docs/ML0520/ML052070603.pdf"
+  },
+  inl_afw: {
+    org: "Idaho National Laboratory for the NRC (NUREG/CR-5500)",
+    title: "Auxiliary Feedwater System Reliability Study: system description (motor driven and turbine driven pump trains)",
+    url: "https://nrcoe.inl.gov/publicdocs/SystemStudies/afw-system-description.pdf"
+  },
+  nrc_prhr_afw: {
+    org: "NRC, AP1000 Generic Technical Specification Traveler",
+    title: "The standard PWR Auxiliary Feedwater spec is equivalent to AP1000's Passive Residual Heat Removal Heat Exchanger spec; both remove decay heat",
+    url: "https://www.nrc.gov/docs/ML1416/ML14163A343.pdf"
+  },
+  nrc_ap1000_passive: {
+    org: "NRC, NUREG-1793 Chapter 22",
+    title: "AP1000 relies on passive safety systems using natural forces (density differences, gravity, stored energy)",
+    url: "https://www.nrc.gov/reading-rm/doc-collections/nuregs/staff/sr1793/initial/chapter22.pdf"
+  },
+  nrc_sufw: {
+    org: "NRC (AP1000 design document excerpt)",
+    title: "When main feedwater is lost, feedwater flow is maintained by the startup feedwater system",
+    url: "https://www.nrc.gov/docs/ML1034/ML103480458.pdf"
+  },
+  nrc_prhr_72h: {
+    org: "NRC request for information (AP1000 PRHR HX design requirements)",
+    title: "Passive decay heat removal water pools sized for 72 hours of operation after SCRAM",
+    url: "https://www.nrc.gov/docs/ML1416/ML14164A651.pdf"
+  },
   nrc_ap1000: {
     org: "NRC Technical Training Center",
     title: "AP1000 Reactor Coolant System: two steam generators, four canned motor pumps",

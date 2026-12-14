@@ -28,11 +28,11 @@ $("#source-list").innerHTML = SRC_IDS.map(id => {
 const PARTS = Object.fromEntries([...PWR_PARTS, ...SMR_PARTS].map(p => [p.id, p]));
 const MODE_INFO = {
   pwr: {
-    blurb: "A two loop PWR in the style of the Westinghouse AP1000: two steam generators and four reactor coolant pumps. The reactor vessel and steam generators are my own SolidWorks models.",
+    blurb: "A two loop PWR in the style of the Westinghouse AP1000: two steam generators and four reactor coolant pumps. The reactor vessel and steam generators are my own SolidWorks models. Simplified and not to scale.",
     chip: "Two loop PWR, AP1000 style"
   },
   smr: {
-    blurb: "Six integral PWR modules sharing one cooling pool, laid out like NuScale's NRC approved US460 plant (6 × 77 MWe). Each module holds its own core, steam generator and pressurizer.",
+    blurb: "Six integral PWR modules sharing one cooling pool, laid out like NuScale's NRC approved US460 plant (6 × 77 MWe). Each module holds its own core, steam generator and pressurizer. Simplified and not to scale.",
     chip: "Six module integral PWR, NuScale US460 style"
   }
 };
