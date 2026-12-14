@@ -1,0 +1,839 @@
+// 3D nuclear plant viewer.
+// Large PWR (AP1000 style, two loops) built around my reactor vessel and steam generator STLs,
+// plus an integral PWR SMR plant (six module, NuScale style layout).
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
+
+const ACCENT = 0x3d91ff;
+const FLOW = { hot: 0xff7043, cold: 0x3d91ff, steam: 0xf2f5f8, feed: 0x6fd3ff, circ: 0x4aa8a0 };
+
+// ---------- materials ----------
+const M = {
+  concrete: () => new THREE.MeshStandardMaterial({ color: 0xa3a9b0, roughness: 0.88, metalness: 0.02 }),
+  concreteDark: () => new THREE.MeshStandardMaterial({ color: 0x7c838b, roughness: 0.9, metalness: 0.02 }),
+  steel: () => new THREE.MeshStandardMaterial({ color: 0xbfc3c7, roughness: 0.3, metalness: 0.78 }),
+  steelDark: () => new THREE.MeshStandardMaterial({ color: 0x6f767e, roughness: 0.42, metalness: 0.7 }),
+  pipe: () => new THREE.MeshStandardMaterial({ color: 0xd2d6da, roughness: 0.35, metalness: 0.6 }),
+  paintBlue: () => new THREE.MeshStandardMaterial({ color: 0x3b6ea8, roughness: 0.5, metalness: 0.35 }),
+  paintGreen: () => new THREE.MeshStandardMaterial({ color: 0x4f7f6a, roughness: 0.55, metalness: 0.3 }),
+  paintGray: () => new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.55, metalness: 0.35 }),
+  fuel: () => new THREE.MeshStandardMaterial({ color: 0x9fb4c8, roughness: 0.35, metalness: 0.5, emissive: 0x2a7fff, emissiveIntensity: 0.55 }),
+  rods: () => new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.5, metalness: 0.6 }),
+  water: () => new THREE.MeshStandardMaterial({ color: 0x2a74c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.38, emissive: 0x0b2a55, emissiveIntensity: 0.4 }),
+  glass: () => new THREE.MeshStandardMaterial({ color: 0x9fb2c6, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.16, side: THREE.DoubleSide }),
+  frame: () => new THREE.MeshStandardMaterial({ color: 0x59626c, roughness: 0.6, metalness: 0.4 })
+};
+
+// Fresnel "x-ray" glow drawn on top of everything (depthTest off) so a part shows through walls.
+function makeXrayMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(ACCENT) }, opacity: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float opacity; varying vec3 vN; varying vec3 vV;
+      void main(){ float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+        float a = (0.16 + 0.7 * pow(f, 1.5)) * opacity;
+        gl_FragColor = vec4(color * (0.75 + 0.7 * f), a); }`,
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide
+  });
+}
+
+// Smooth pipe path: straight runs with rounded corners.
+function roundedPath(pts, r = 8) {
+  const v = pts.map(p => new THREE.Vector3(...p));
+  const path = new THREE.CurvePath();
+  let start = v[0].clone();
+  for (let i = 1; i < v.length - 1; i++) {
+    const a = v[i - 1], b = v[i], c = v[i + 1];
+    const d1 = b.clone().sub(a), d2 = c.clone().sub(b);
+    const rr = Math.min(r, d1.length() / 2, d2.length() / 2);
+    const p1 = b.clone().sub(d1.normalize().multiplyScalar(rr));
+    const p2 = b.clone().add(d2.normalize().multiplyScalar(rr));
+    if (start.distanceTo(p1) > 0.01) path.add(new THREE.LineCurve3(start, p1));
+    path.add(new THREE.QuadraticBezierCurve3(p1, b.clone(), p2));
+    start = p2;
+  }
+  path.add(new THREE.LineCurve3(start, v[v.length - 1]));
+  return path;
+}
+
+function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+export class PlantViewer {
+  constructor(container, cb = {}) {
+    this.container = container;
+    this.cb = cb;
+    this.mode = "pwr";
+    this.xray = false;
+    this.flowOn = true;
+    this.hovered = null;
+    this.highlighted = null;
+    this.isolated = null;
+    this.isolatedRoots = new Set();
+    this.parts = {};
+    this.meshes = [];
+    this.decor = [];
+    this.flows = [];
+    this.plumes = [];
+    this.clock = new THREE.Clock();
+    this.camAnim = null;
+    this.autoSpin = true;
+    this.interactive = true;
+    this.shift = 0;
+    this.pending = 2;
+
+    this._initRenderer();
+    this._initScene();
+    this.roots = { pwr: new THREE.Group(), smr: new THREE.Group() };
+    this.scene.add(this.roots.pwr, this.roots.smr);
+    this.xrayMat = makeXrayMaterial();
+    this.xrayOpacity = 0;
+
+    this._buildPWR();
+    this._buildSMR();
+    this._bindPointer();
+    this.resize();
+    this._frameMode(true);
+    this.renderer.setAnimationLoop(() => this._tick());
+  }
+
+  // ---------- setup ----------
+  _initRenderer() {
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.05;
+    this.container.appendChild(r.domElement);
+    this.renderer = r;
+  }
+
+  _initScene() {
+    const s = new THREE.Scene();
+    s.background = new THREE.Color(0x0f1113);
+    s.fog = new THREE.Fog(0x0f1113, 1400, 3400);
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene = s;
+
+    this.camera = new THREE.PerspectiveCamera(40, 1, 1, 6000);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.06;
+    this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.minDistance = 40;
+    this.controls.maxDistance = 2600;
+    this.controls.autoRotateSpeed = 0.45;
+    this.controls.addEventListener("start", () => { this.camAnim = null; this.autoSpin = false; });
+
+    s.add(new THREE.HemisphereLight(0xdfe8f5, 0x1a1d21, 0.55));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(450, 900, 380);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -800; sc.right = 900; sc.top = 700; sc.bottom = -700; sc.near = 100; sc.far = 2400;
+    sun.shadow.bias = -0.0004;
+    sun.target.position.set(200, 0, 0);
+    s.add(sun, sun.target);
+    const fill = new THREE.PointLight(ACCENT, 0.6, 1800, 0);
+    fill.position.set(-300, 260, 400);
+    s.add(fill);
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(3200, 64),
+      new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.95 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(220, -0.5, 0);
+    ground.receiveShadow = true;
+    s.add(ground);
+    const grid = new THREE.GridHelper(2400, 60, 0x2a2f35, 0x1d2126);
+    grid.position.set(220, 0, 0);
+    grid.material.transparent = true; grid.material.opacity = 0.55;
+    s.add(grid);
+  }
+
+  // ---------- part registry ----------
+  _part(mode, id, opts = {}) {
+    const p = {
+      id, mode, roots: [], meshes: [], level: opts.level ?? 1,
+      xrayOpacity: opts.xrayOpacity ?? 1, composite: opts.composite || null, focusRoots: null
+    };
+    this.parts[id] = p;
+    return p;
+  }
+
+  _root(p, parent) {
+    const g = new THREE.Group();
+    g.userData.part = p;
+    g.userData.home = new THREE.Vector3();
+    g.userData.offset = new THREE.Vector3();
+    (parent || this.roots[p.mode]).add(g);
+    p.roots.push(g);
+    return g;
+  }
+
+  _mesh(root, geo, mat, { shadow = true, edges = false } = {}) {
+    const m = new THREE.Mesh(geo, mat);
+    root.add(m);
+    this._register(m, root);
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    if (edges) {
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30),
+        new THREE.LineBasicMaterial({ color: 0x8fb8e8, transparent: true, opacity: 0 }));
+      m.add(e);
+      this.decor.push({ obj: e, kind: "edge", part: root.userData.part, cur: 0 });
+    }
+    return m;
+  }
+
+  _register(m, root) {
+    const p = root.userData.part;
+    m.material = m.material.clone();
+    m.userData.part = p;
+    m.userData.root = root;
+    m.userData.base = m.material.transparent ? m.material.opacity : 1;
+    m.userData.cur = p.mode === this.mode ? m.userData.base : 0;
+    const ov = new THREE.Mesh(m.geometry, this.xrayMat);
+    ov.renderOrder = 999;
+    ov.visible = false;
+    ov.raycast = () => {};
+    m.add(ov);
+    m.userData.overlay = ov;
+    p.meshes.push(m);
+    this.meshes.push(m);
+  }
+
+  _pipe(root, pts, radius, mat, flow) {
+    const curve = roundedPath(pts, radius * 2.4);
+    const len = curve.getLength();
+    const m = this._mesh(root, new THREE.TubeGeometry(curve, Math.max(24, Math.round(len / 3)), radius, 14, false), mat);
+    if (flow) this._flow(root.userData.part.mode, curve, len, flow, radius);
+    return m;
+  }
+
+  _flow(mode, curve, len, color, radius) {
+    const n = Math.max(3, Math.round(len / 26));
+    const geo = new THREE.SphereGeometry(Math.max(2.2, radius * 1.3), 12, 10);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false });
+    const im = new THREE.InstancedMesh(geo, mat, n);
+    im.frustumCulled = false;
+    im.renderOrder = 5;
+    this.roots[mode].add(im);
+    const f = { mode, curve, len, n, im, mat, cur: 0, phase: Math.random() };
+    this.flows.push(f);
+  }
+
+  // ---------- Large PWR ----------
+  _buildPWR() {
+    const P = (id, o) => this._part("pwr", id, o);
+    const loader = new STLLoader();
+
+    // Containment: cylinder + dome on a base slab
+    const cont = P("containment", { level: 0, xrayOpacity: 0.07 });
+    const cr = this._root(cont);
+    const R = 150, H = 210;
+    const contGeo = mergeGeometries([
+      new THREE.CylinderGeometry(R, R, H, 72, 1, true).translate(0, H / 2, 0),
+      new THREE.SphereGeometry(R, 72, 24, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, H, 0)
+    ]);
+    this._mesh(cr, contGeo, M.concrete(), { edges: true });
+    this._mesh(cr, new THREE.CylinderGeometry(R + 12, R + 12, 6, 72).translate(0, 3, 0), M.concreteDark());
+    // ring band detail
+    this._mesh(cr, new THREE.TorusGeometry(R + 0.5, 1.6, 8, 96).rotateX(Math.PI / 2).translate(0, H, 0), M.concreteDark());
+
+    // Reactor vessel (my STL)
+    const ves = P("vessel", { level: 1, xrayOpacity: 0.28 });
+    const vr = this._root(ves);
+    const VB = 26; // vessel bottom elevation
+    this.vesselNozzleY = VB + 86;
+    // concrete cavity / support
+    loader.load("models/reactor_vessel.stl", geo => {
+      geo.rotateX(-Math.PI / 2);
+      geo.computeBoundingBox();
+      const b = geo.boundingBox;
+      geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+      geo = toCreasedNormals(geo, Math.PI / 5);
+      const m = this._mesh(vr, geo, M.steel());
+      m.position.y = VB;
+      this._applyStateInstant();
+      this._loaded();
+    }, undefined, () => {
+      const m = this._mesh(vr, new THREE.CapsuleGeometry(26, 70, 8, 32).translate(0, 61, 0), M.steel());
+      m.position.y = VB;
+      this._loaded();
+    });
+
+    // Core: fuel assemblies + Cherenkov glow
+    const core = P("core", { level: 2 });
+    const corer = this._root(core);
+    const boxes = [];
+    const pitch = 4.1;
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+      if (Math.hypot(i, j) * pitch > 17.5) continue;
+      boxes.push(new THREE.BoxGeometry(pitch * 0.86, 40, pitch * 0.86).translate(i * pitch, 0, j * pitch));
+    }
+    this._mesh(corer, mergeGeometries(boxes).translate(0, VB + 48, 0), M.fuel());
+
+    // Control rods: partially inserted cluster
+    const rods = P("rods", { level: 2 });
+    const rr = this._root(rods);
+    const rg = [];
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      if (Math.hypot(i, j) > 2.3) continue;
+      rg.push(new THREE.CylinderGeometry(0.8, 0.8, 62, 8).translate(i * 6.2, 0, j * 6.2));
+    }
+    rg.push(new THREE.CylinderGeometry(15, 15, 2, 24).translate(0, 31, 0));
+    this._mesh(rr, mergeGeometries(rg).translate(0, VB + 88, 0), M.rods());
+
+    // Steam generators (my STL), two loops
+    const sg = P("sg", { level: 1 });
+    const SGB = 92;
+    this.sgX = 88;
+    const sgRoots = [this._root(sg)];
+    loader.load("models/Steam_Generator.stl", geo => {
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(-12, 8.54, -15);
+      geo = toCreasedNormals(geo, Math.PI / 5);
+      for (const sx of [-1, 1]) {
+        const m = this._mesh(sgRoots[0], geo, M.steel());
+        m.position.set(sx * this.sgX, SGB, 0);
+        m.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      this._applyStateInstant();
+      this._loaded();
+    }, undefined, () => {
+      for (const sx of [-1, 1]) {
+        const m = this._mesh(sgRoots[0], new THREE.CapsuleGeometry(22, 90, 8, 32).translate(0, 67, 0), M.steel());
+        m.position.set(sx * this.sgX, SGB, 0);
+      }
+      this._loaded();
+    });
+
+    // Pressurizer
+    const pzr = P("pressurizer", { level: 1 });
+    const pr = this._root(pzr);
+    this._mesh(pr, new THREE.CapsuleGeometry(12, 62, 8, 32).translate(48, 168, -72), M.steel());
+    this._mesh(pr, new THREE.CylinderGeometry(16, 16, 4, 32).translate(48, 132, -72), M.steelDark());
+    this._pipe(pr, [[48, 126, -72], [48, 116, -72], [48, 116, -20], [60, 116, 0]], 2.4, M.pipe());
+
+    // Reactor coolant pumps: two canned pumps under each SG
+    const rcp = P("rcp", { level: 1 });
+    const rcr = this._root(rcp);
+    this.pumpPos = [];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = sx * (this.sgX - 20), z = sz * 22, y = 78;
+      this.pumpPos.push([x, y, z, sx, sz]);
+      this._mesh(rcr, new THREE.CylinderGeometry(8, 8, 26, 24).translate(x, y, z), M.paintBlue());
+      this._mesh(rcr, new THREE.CylinderGeometry(9.5, 9.5, 4, 24).translate(x, y + 13, z), M.steelDark());
+      this._mesh(rcr, new THREE.CylinderGeometry(6, 6, 10, 20).translate(x, y - 16, z), M.steelDark());
+    }
+
+    // Primary loop: hot legs (vessel to SG) and cold legs (pumps to vessel)
+    const loop = P("loop", { level: 1 });
+    const lr = this._root(loop);
+    const ny = this.vesselNozzleY;
+    for (const sx of [-1, 1]) {
+      this._pipe(lr, [[sx * 26, ny, 0], [sx * 70, ny, 0], [sx * 78, ny, 0], [sx * 78, SGB + 4, 0]], 6.5, M.pipe(), FLOW.hot);
+    }
+    for (const [x, y, z, sx, sz] of this.pumpPos) {
+      this._pipe(lr, [[x, y - 20, z], [x, y - 26, z], [sx * 46, y - 26, z], [sx * 46, ny - 6, sz * 12], [sx * 24, ny - 6, sz * 12]], 4.8, M.pipe(), FLOW.cold);
+      this._pipe(lr, [[sx * (this.sgX - 6), SGB + 2, sz * 8], [x, SGB + 2, z], [x, y + 15, z]], 4.4, M.pipe(), FLOW.cold);
+    }
+
+    // Main steam lines: SG tops -> out through containment -> turbine
+    const msl = P("steamline", { level: 1 });
+    const mr = this._root(msl);
+    const sgTop = SGB + 132;
+    this._pipe(mr, [[this.sgX, sgTop, 0], [this.sgX, sgTop + 14, 0], [this.sgX + 30, sgTop + 14, 0], [190, sgTop + 14, 10], [250, sgTop + 14, 10], [250, 112, 10], [262, 112, 10]], 4.6, M.pipe(), FLOW.steam);
+    this._pipe(mr, [[-this.sgX, sgTop, 0], [-this.sgX, sgTop + 24, 0], [-this.sgX, sgTop + 24, -12], [190, sgTop + 24, -12], [240, sgTop + 24, -12], [240, 112, -12], [262, 112, -12]], 4.6, M.pipe(), FLOW.steam);
+
+    // Turbine hall (glass shell, structure only)
+    const hall = P("hall", { level: 0, xrayOpacity: 0.35 });
+    hall.hidden = true;
+    const hr = this._root(hall);
+    const hallGeo = new THREE.BoxGeometry(300, 140, 150).translate(380, 70, 0);
+    this._mesh(hr, hallGeo, M.glass(), { shadow: false, edges: true });
+    const frames = [];
+    for (let x = 230; x <= 530; x += 50) {
+      frames.push(new THREE.BoxGeometry(3, 140, 3).translate(x, 70, 75), new THREE.BoxGeometry(3, 140, 3).translate(x, 70, -75),
+        new THREE.BoxGeometry(3, 3, 150).translate(x, 140, 0));
+    }
+    frames.push(new THREE.BoxGeometry(300, 3, 3).translate(380, 140, 75), new THREE.BoxGeometry(300, 3, 3).translate(380, 140, -75));
+    this._mesh(hr, mergeGeometries(frames), M.frame());
+    this._mesh(hr, new THREE.BoxGeometry(300, 4, 150).translate(380, 2, 0), M.concreteDark());
+
+    // Turbine: HP + two LP casings on a pedestal
+    const tur = P("turbine", { level: 1 });
+    const tr = this._root(tur);
+    const TY = 92;
+    this._mesh(tr, new THREE.BoxGeometry(250, 14, 60).translate(385, 62, 0), M.concreteDark());
+    const casing = (x0, len, r0, r1) => {
+      const prof = [new THREE.Vector2(0.1, 0), new THREE.Vector2(r0, 0), new THREE.Vector2(r1, len * 0.5), new THREE.Vector2(r0, len), new THREE.Vector2(0.1, len)];
+      return new THREE.LatheGeometry(prof, 40).rotateZ(-Math.PI / 2).translate(x0, TY, 0);
+    };
+    this._mesh(tr, casing(268, 44, 13, 19), M.paintGreen());
+    this._mesh(tr, casing(322, 54, 20, 29), M.paintGreen());
+    this._mesh(tr, casing(386, 54, 20, 29), M.paintGreen());
+    this._mesh(tr, new THREE.CylinderGeometry(3, 3, 200, 12).rotateZ(Math.PI / 2).translate(380, TY, 0), M.steel());
+    // crossover pipes
+    this._pipe(tr, [[290, TY + 18, 0], [290, TY + 40, 0], [413, TY + 40, 0], [413, TY + 26, 0]], 4, M.pipe(), FLOW.steam);
+
+    // Generator
+    const gen = P("generator", { level: 1 });
+    const gr = this._root(gen);
+    this._mesh(gr, new THREE.CylinderGeometry(21, 21, 52, 40).rotateZ(Math.PI / 2).translate(470, TY, 0), M.paintGray());
+    this._mesh(gr, new THREE.CylinderGeometry(12, 12, 14, 32).rotateZ(Math.PI / 2).translate(505, TY, 0), M.paintGray());
+    this._mesh(gr, new THREE.BoxGeometry(52, 8, 44).translate(470, TY - 22, 0), M.steelDark());
+
+    // Condenser under the LP turbines
+    const cond = P("condenser", { level: 1 });
+    const cnr = this._root(cond);
+    this._mesh(cnr, new THREE.BoxGeometry(120, 46, 56).translate(378, 30, 0), M.paintGray());
+    this._mesh(cnr, new THREE.BoxGeometry(124, 4, 60).translate(378, 54, 0), M.steelDark());
+
+    // Feedwater pumps + return line to SGs
+    const fw = P("feedpump", { level: 1 });
+    const fr = this._root(fw);
+    for (const z of [42, -42]) {
+      this._mesh(fr, new THREE.CylinderGeometry(7, 7, 20, 20).rotateZ(Math.PI / 2).translate(300, 14, z), M.paintBlue());
+      this._mesh(fr, new THREE.BoxGeometry(14, 10, 14).translate(318, 9, z), M.steelDark());
+    }
+    this._pipe(fr, [[340, 20, 28], [340, 14, 42], [310, 14, 42]], 2.6, M.pipe(), FLOW.feed);
+    this._pipe(fr, [[340, 20, -28], [340, 14, -42], [310, 14, -42]], 2.6, M.pipe(), FLOW.feed);
+    this._pipe(fr, [[290, 14, 42], [200, 14, 42], [200, 150, 42], [this.sgX + 26, 150, 42], [this.sgX + 26, 150, 14]], 3, M.pipe(), FLOW.feed);
+    this._pipe(fr, [[290, 14, -42], [210, 14, -42], [210, 165, -42], [-this.sgX, 165, -42], [-this.sgX, 165, -18]], 3, M.pipe(), FLOW.feed);
+
+    // Cooling tower (hyperboloid) + circulating water
+    const tow = P("tower", { level: 1 });
+    const twr = this._root(tow);
+    const TX = 720, TZ = -60;
+    const prof = [];
+    for (let i = 0; i <= 24; i++) {
+      const y = (i / 24) * 300;
+      const r = 66 + 52 * Math.pow((y - 215) / 215, 2) * (y < 215 ? 1 : 0.55);
+      prof.push(new THREE.Vector2(r, y));
+    }
+    const towerGeo = new THREE.LatheGeometry(prof, 72);
+    towerGeo.translate(TX, 0, TZ);
+    const tmat = M.concrete(); tmat.side = THREE.DoubleSide;
+    this._mesh(twr, towerGeo, tmat);
+    const legs = [];
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      legs.push(new THREE.CylinderGeometry(1.6, 1.6, 16, 6).translate(TX + Math.cos(a) * 116, 8, TZ + Math.sin(a) * 116));
+    }
+    this._mesh(twr, mergeGeometries(legs), M.concreteDark());
+    this._pipe(twr, [[438, 20, -20], [520, 8, -20], [600, 8, -60], [640, 8, -60]], 5, M.paintGray(), FLOW.circ);
+    this._pipe(twr, [[438, 40, 20], [540, 40, 40], [700, 40, 40], [720, 40, 10]], 5, M.paintGray(), FLOW.circ);
+    this._plume("pwr", new THREE.Vector3(TX, 300, TZ), 62, 1.0);
+
+    // Spent fuel pool inside a fuel handling building
+    const fp = P("fuelpool", { level: 2 });
+    const fpr = this._root(fp);
+    const FX = -10, FZ = -250;
+    this._mesh(fpr, new THREE.BoxGeometry(96, 46, 66).translate(FX, 23, FZ), M.water());
+    const racks = [];
+    for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) racks.push(new THREE.BoxGeometry(7, 22, 7).translate(FX + i * 9.5, 12, FZ + j * 10));
+    this._mesh(fpr, mergeGeometries(racks), M.steelDark());
+    const fbld = P("fuelbldg", { level: 0, xrayOpacity: 0.08 });
+    fbld.hidden = true;
+    const fbr = this._root(fbld);
+    this._mesh(fbr, new THREE.BoxGeometry(130, 90, 100).translate(FX, 45, FZ), M.concrete(), { edges: true });
+    this._mesh(fbr, new THREE.BoxGeometry(30, 70, 70).translate(FX, 35, FZ + 82), M.concrete(), { edges: true });
+
+    this.pwrPartOrder = ["containment", "vessel", "core", "rods", "sg", "pressurizer", "rcp", "loop", "steamline", "turbine", "generator", "condenser", "feedpump", "tower", "fuelpool"];
+  }
+
+  // ---------- SMR (integral PWR, six modules in a shared pool) ----------
+  _buildSMR() {
+    const P = (id, o) => this._part("smr", id, o);
+    const xs = [-90, 0, 90], zs = [-34, 34];
+    const modules = [];
+    for (const z of zs) for (const x of xs) modules.push([x, z]);
+
+    const bld = P("smr_building", { level: 0, xrayOpacity: 0.07 });
+    const br = this._root(bld);
+    this._mesh(br, new THREE.BoxGeometry(340, 210, 190).translate(0, 105, 0), M.concrete(), { edges: true });
+    this._mesh(br, new THREE.BoxGeometry(352, 8, 202).translate(0, 214, 0), M.concreteDark());
+    this._mesh(br, new THREE.BoxGeometry(360, 5, 210).translate(0, 2.5, 0), M.concreteDark());
+    const ribs = [];
+    for (let x = -150; x <= 150; x += 50) for (const z of [-96, 96]) ribs.push(new THREE.BoxGeometry(7, 210, 4).translate(x, 105, z));
+    for (let z = -60; z <= 60; z += 60) for (const x of [-171, 171]) ribs.push(new THREE.BoxGeometry(4, 210, 7).translate(x, 105, z));
+    this._mesh(br, mergeGeometries(ribs), M.concreteDark());
+    this._mesh(br, new THREE.BoxGeometry(200, 26, 120).translate(-40, 230, 0), M.concrete());
+
+    const pool = P("smr_pool", { level: 0, xrayOpacity: 0.55 });
+    const plr = this._root(pool);
+    this._mesh(plr, new THREE.BoxGeometry(290, 148, 136).translate(0, 79, 0), M.water(), { shadow: false });
+    const walls = [
+      new THREE.BoxGeometry(300, 154, 5).translate(0, 82, 70.5), new THREE.BoxGeometry(300, 154, 5).translate(0, 82, -70.5),
+      new THREE.BoxGeometry(5, 154, 136).translate(147.5, 82, 0), new THREE.BoxGeometry(5, 154, 136).translate(-147.5, 82, 0)
+    ];
+    this._mesh(plr, mergeGeometries(walls), M.concreteDark());
+
+    const ids = ["smr_cnv", "smr_rpv", "smr_pzr", "smr_core", "smr_riser", "smr_sg", "smr_crdm"];
+    const cfg = { smr_cnv: { level: 1, xrayOpacity: 0.2 }, smr_rpv: { level: 2, xrayOpacity: 0.3 }, smr_pzr: { level: 3 },
+      smr_core: { level: 3 }, smr_riser: { level: 3 }, smr_sg: { level: 3 }, smr_crdm: { level: 2 } };
+    for (const id of ids) P(id, cfg[id]);
+
+    const helix = (r, y0, y1, turns) => {
+      const pts = [];
+      const n = turns * 40;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, a = t * turns * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * r, y0 + (y1 - y0) * t, Math.sin(a) * r));
+      }
+      return new THREE.CatmullRomCurve3(pts);
+    };
+    const sgGeo = mergeGeometries([0, 1, 2].map(k => new THREE.TubeGeometry(helix(5.6 + k * 1.05, 74, 114, 7), 560, 0.42, 6, false)));
+    const fuelBoxes = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) fuelBoxes.push(new THREE.BoxGeometry(3.4, 24, 3.4).translate(i * 3.9, 0, j * 3.9));
+    for (const [i, j] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) fuelBoxes.push(new THREE.BoxGeometry(3.4, 24, 3.4).translate(i * 3.9, 0, j * 3.9));
+    const fuelGeo = mergeGeometries(fuelBoxes).translate(0, 40, 0);
+    const crdmGeo = mergeGeometries([
+      ...[[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3], [2.2, 2.2], [-2.2, -2.2]].map(([a, b]) => new THREE.CylinderGeometry(0.75, 0.75, 18, 8).translate(a, 171, b)),
+      new THREE.CylinderGeometry(6, 6, 2, 20).translate(0, 163, 0)
+    ]);
+
+    modules.forEach(([x, z], k) => {
+      const mk = id => { const r = this._root(this.parts[id]); r.position.set(x, 0, z); r.userData.home.set(x, 0, z); return r; };
+      this._mesh(mk("smr_cnv"), new THREE.CapsuleGeometry(14, 122, 10, 36).translate(0, 85, 0), M.steel());
+      this._mesh(mk("smr_rpv"), new THREE.CapsuleGeometry(9.4, 102, 10, 32).translate(0, 84, 0), M.steelDark());
+      const pz = mk("smr_pzr");
+      this._mesh(pz, new THREE.CylinderGeometry(9.8, 9.8, 16, 32).translate(0, 127, 0), M.paintBlue());
+      this._mesh(pz, new THREE.SphereGeometry(9.8, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 135, 0), M.paintBlue());
+      this._mesh(mk("smr_core"), fuelGeo, M.fuel());
+      this._mesh(mk("smr_riser"), new THREE.CylinderGeometry(3.1, 3.1, 66, 20, 1, true).translate(0, 85, 0), (() => { const mm = M.steel(); mm.side = THREE.DoubleSide; return mm; })());
+      this._mesh(mk("smr_sg"), sgGeo, (() => { const mm = M.steel(); mm.color.set(0xd9a066); return mm; })());
+      this._mesh(mk("smr_crdm"), crdmGeo, M.rods());
+    });
+
+    // composite "Power Modules" part: all module internals; isolates module 1
+    const mod = P("smr_module", { level: 9 });
+    mod.composite = ids;
+
+    // Turbine generators, one per module
+    const tg = P("smr_tg", { level: 1 });
+    const tgr = this._root(tg);
+    const cnd = P("smr_condenser", { level: 1 });
+    const cdr = this._root(cnd);
+    const txs = [250, 330, 410], tzs = [-36, 36];
+    this._mesh(tgr, new THREE.BoxGeometry(260, 4, 150).translate(330, 2, 0), M.concreteDark());
+    modules.forEach(([mx, mz], k) => {
+      const tx = txs[k % 3], tz = tzs[Math.floor(k / 3)];
+      const prof = [new THREE.Vector2(0.1, 0), new THREE.Vector2(8, 0), new THREE.Vector2(12, 14), new THREE.Vector2(9, 30), new THREE.Vector2(0.1, 30)];
+      this._mesh(tgr, new THREE.LatheGeometry(prof, 32).rotateZ(-Math.PI / 2).translate(tx - 30, 52, tz), M.paintGreen());
+      this._mesh(tgr, new THREE.CylinderGeometry(10, 10, 26, 32).rotateZ(Math.PI / 2).translate(tx + 16, 52, tz), M.paintGray());
+      this._mesh(tgr, new THREE.BoxGeometry(66, 8, 26).translate(tx - 6, 36, tz), M.steelDark());
+      this._mesh(cdr, new THREE.BoxGeometry(34, 30, 24).translate(tx - 14, 17, tz), M.paintGray());
+      const hy = 186 + (k % 3) * 6 + Math.floor(k / 3) * 3;
+      const dx = 196 + k * 5;
+      this._pipe(tgr, [[mx, 174, mz], [mx, hy, mz], [dx, hy, mz], [dx, hy, tz], [dx, 64, tz], [tx - 30, 64, tz], [tx - 30, 60, tz]], 2, M.pipe(), FLOW.steam);
+    });
+    // turbine hall glass
+    const hall = P("smr_hall", { level: 0, xrayOpacity: 0.35 });
+    hall.hidden = true;
+    const hr = this._root(hall);
+    this._mesh(hr, new THREE.BoxGeometry(260, 100, 150).translate(330, 50, 0), M.glass(), { shadow: false, edges: true });
+    const fr = [];
+    for (let x = 200; x <= 460; x += 52) fr.push(new THREE.BoxGeometry(3, 100, 3).translate(x, 50, 75), new THREE.BoxGeometry(3, 100, 3).translate(x, 50, -75), new THREE.BoxGeometry(3, 3, 150).translate(x, 100, 0));
+    this._mesh(hr, mergeGeometries(fr), M.frame());
+
+    // Mechanical draft cooling tower
+    const tw = P("smr_tower", { level: 1 });
+    const twr = this._root(tw);
+    this._mesh(twr, new THREE.BoxGeometry(170, 46, 64).translate(640, 23, 0), M.concrete());
+    for (let i = 0; i < 4; i++) {
+      const x = 640 - 63 + i * 42;
+      this._mesh(twr, new THREE.CylinderGeometry(15, 13, 16, 32, 1, true).translate(x, 54, 0), (() => { const mm = M.concreteDark(); mm.side = THREE.DoubleSide; return mm; })());
+      this._plume("smr", new THREE.Vector3(x, 62, 0), 14, 0.5);
+    }
+    this._pipe(twr, [[440, 12, 0], [540, 12, 0], [555, 12, 0]], 4, M.paintGray(), FLOW.circ);
+
+    this.smrPartOrder = ["smr_building", "smr_pool", "smr_module", "smr_cnv", "smr_rpv", "smr_core", "smr_riser", "smr_sg", "smr_pzr", "smr_crdm", "smr_tg", "smr_condenser", "smr_tower"];
+  }
+
+  _plume(mode, origin, spread, scale) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const grd = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grd.addColorStop(0, "rgba(235,240,245,0.55)");
+    grd.addColorStop(1, "rgba(235,240,245,0)");
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false });
+      const s = new THREE.Sprite(mat);
+      this.roots[mode].add(s);
+      this.plumes.push({ s, mode, origin, spread, scale, t: i / n, seed: Math.random() * 10, cur: 0 });
+    }
+  }
+
+  _loaded() { if (--this.pending === 0 && this.cb.onLoaded) this.cb.onLoaded(); }
+
+  // ---------- public API ----------
+  pause() { this.renderer.setAnimationLoop(null); this.clock.stop(); }
+  resume() { if (!this.clock.running) this.clock.start(); this.renderer.setAnimationLoop(() => this._tick()); }
+  setInteractive(on) { this.interactive = on; this.controls.enabled = on; if (!on) this._setHover(null); }
+  setShift(f) { this.shift = f; this.resize(); }
+  moveTo(host) {
+    if (this.renderer.domElement.parentElement !== host) host.appendChild(this.renderer.domElement);
+    this.container = host;
+    this.resize();
+  }
+  getPart(id) { return this.parts[id]; }
+  partOrder(mode = this.mode) { return mode === "pwr" ? this.pwrPartOrder : this.smrPartOrder; }
+
+  setMode(mode) {
+    if (mode === this.mode) return;
+    this.isolate(null, true);
+    this.mode = mode;
+    this.highlight(null);
+    this._frameMode(false);
+  }
+
+  setXray(on) { this.xray = on; }
+  setFlow(on) { this.flowOn = on; }
+  setAutoSpin(on) { this.autoSpin = on; }
+
+  highlight(id) {
+    if (id === this.highlighted) return;
+    this.highlighted = id;
+    this.xrayOpacity = 0;
+  }
+
+  _partMeshes(p) {
+    if (p.composite) return p.composite.flatMap(id => this.parts[id].meshes);
+    return p.meshes;
+  }
+  _partRoots(p) {
+    if (p.composite) return p.composite.flatMap(id => this.parts[id].roots);
+    return p.roots;
+  }
+  _focusRoots(p) {
+    if (p.composite) return p.composite.map(id => this.parts[id].roots[0]);
+    return p.roots.length > 1 ? [p.roots[0]] : p.roots;
+  }
+
+  isolate(id, instant = false) {
+    for (const r of this.isolatedRoots) r.userData.offset.set(0, 0, 0);
+    this.isolatedRoots.clear();
+    this.isolated = id;
+    if (!id) {
+      if (!instant) this._frameMode(false);
+      return;
+    }
+    const p = this.parts[id];
+    const roots = this._focusRoots(p);
+    roots.forEach(r => this.isolatedRoots.add(r));
+    const box = new THREE.Box3();
+    roots.forEach(r => { r.updateMatrixWorld(true); r.traverse(o => { if (o.isMesh && o.userData.part) box.expandByObject(o); }); });
+    if (box.isEmpty()) return;
+    const size = box.getSize(new THREE.Vector3());
+    const lift = Math.min(120, 30 + size.y * 0.35);
+    const off = new THREE.Vector3(0, lift, 0);
+    roots.forEach(r => r.userData.offset.copy(off));
+    box.translate(off);
+    this._flyToBox(box, 0.85);
+  }
+
+  resetView(scale = 1) { this.autoSpin = true; this._frameMode(false, scale); }
+
+  _frameMode(instant, scale = 1) {
+    const p = this.mode === "pwr" ? { c: [300, 110, -20], d: [0.5, 0.52, 1], r: 760 } : { c: [260, 80, 0], d: [0.5, 0.55, 1], r: 600 };
+    const target = new THREE.Vector3(...p.c);
+    const pos = target.clone().add(new THREE.Vector3(...p.d).normalize().multiplyScalar(p.r * 1.75 * scale));
+    if (instant) {
+      this.camera.position.copy(pos); this.controls.target.copy(target); this.controls.update();
+    } else this._animateCam(pos, target, 1.4);
+  }
+
+  _flyToBox(box, k = 1) {
+    const center = box.getCenter(new THREE.Vector3());
+    const radius = box.getSize(new THREE.Vector3()).length() / 2;
+    const vfov = this.camera.fov * Math.PI / 180;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
+    const dist = Math.max(radius / Math.sin(vfov / 2), radius / Math.sin(hfov / 2), 170) * k;
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    dir.y = Math.min(Math.max(dir.y, 0.25), 0.55);
+    dir.normalize();
+    // keep the part left of the description panel
+    this._animateCam(center.clone().add(dir.multiplyScalar(dist)), center, 1.2);
+  }
+
+  _animateCam(pos, target, dur) {
+    this.camAnim = { p0: this.camera.position.clone(), t0: this.controls.target.clone(), p1: pos, t1: target, t: 0, dur };
+  }
+
+  // ---------- pointer ----------
+  _bindPointer() {
+    const el = this.renderer.domElement;
+    this.ray = new THREE.Raycaster();
+    this.ndc = new THREE.Vector2();
+    let down = null;
+    el.addEventListener("pointermove", e => {
+      const r = el.getBoundingClientRect();
+      this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      this._pointer = { x: e.clientX, y: e.clientY, inside: true };
+      this._needPick = true;
+    });
+    el.addEventListener("pointerleave", () => { this._pointer = null; this._setHover(null); });
+    el.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+    el.addEventListener("pointerup", e => {
+      if (!down) return;
+      const moved = Math.hypot(e.clientX - down[0], e.clientY - down[1]);
+      down = null;
+      if (moved < 6 && this.hovered && !this.isolated && this.cb.onSelect) this.cb.onSelect(this.hovered);
+    });
+  }
+
+  _pick() {
+    if (!this._pointer || this.isolated || !this.interactive) { this._setHover(null); return; }
+    this.ray.setFromCamera(this.ndc, this.camera);
+    const cands = this.meshes.filter(m => m.visible && m.userData.cur > 0.04 && m.userData.part.mode === this.mode);
+    const hits = this.ray.intersectObjects(cands, false);
+    let best = null;
+    if (this.xray) {
+      for (const h of hits) {
+        const p = h.object.userData.part;
+        if (p.hidden) continue;
+        if (!best || p.level > best.level) best = p;
+      }
+    } else {
+      for (const h of hits) { const p = h.object.userData.part; if (p.hidden) continue; best = p; break; }
+    }
+    this._setHover(best ? best.id : null);
+  }
+
+  _setHover(id) {
+    if (id === this.hovered) return;
+    this.hovered = id;
+    this.renderer.domElement.style.cursor = id ? "pointer" : "grab";
+    if (this.cb.onHover) this.cb.onHover(id, this._pointer);
+  }
+
+  // ---------- frame loop ----------
+  _applyStateInstant() { for (const m of this.meshes) { m.userData.cur = this._targetOpacity(m); this._applyOpacity(m); } }
+
+  _targetOpacity(m) {
+    const p = m.userData.part;
+    const base = m.userData.base;
+    if (p.mode !== this.mode) return 0;
+    if (this.isolated) {
+      if (!this.isolatedRoots.has(m.userData.root)) return 0;
+      // whole module view: show it as a cutaway so the internals are visible
+      if (this.parts[this.isolated].composite && p.xrayOpacity < 1) return Math.min(base, p.xrayOpacity + 0.08);
+      return base;
+    }
+    if (this.xray) return Math.min(base, p.xrayOpacity);
+    return base;
+  }
+
+  _applyOpacity(m) {
+    const c = m.userData.cur;
+    const mat = m.material;
+    mat.opacity = c;
+    const tr = c < 0.995;
+    if (mat.transparent !== tr) { mat.transparent = tr; mat.needsUpdate = true; }
+    mat.depthWrite = c > 0.5;
+    m.visible = c > 0.01;
+    m.castShadow = c > 0.6;
+  }
+
+  resize() {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    if (!w || !h) return;
+    this.camera.aspect = w / h;
+    if (this.shift) this.camera.setViewOffset(w, h, -w * this.shift, 0, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  _tick() {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const time = this.clock.elapsedTime;
+    const k = 1 - Math.exp(-dt * 6);
+
+    if (this._needPick) { this._needPick = false; this._pick(); }
+
+    for (const m of this.meshes) {
+      const t = this._targetOpacity(m);
+      if (Math.abs(t - m.userData.cur) > 0.002) { m.userData.cur += (t - m.userData.cur) * k; this._applyOpacity(m); }
+      else if (m.userData.cur !== t) { m.userData.cur = t; this._applyOpacity(m); }
+      const hl = this.highlighted || this.hovered;
+      const showOv = !this.isolated && hl && (this.parts[hl]?.composite ? this.parts[hl].composite.includes(m.userData.part.id) : m.userData.part.id === hl) && m.userData.part.mode === this.mode;
+      m.userData.overlay.visible = !!showOv;
+    }
+    this.xrayOpacity += (1 - this.xrayOpacity) * (1 - Math.exp(-dt * 8));
+    this.xrayMat.uniforms.opacity.value = this.xrayOpacity * (0.85 + 0.15 * Math.sin(time * 4));
+
+    // moving parts (isolate lift)
+    for (const p of Object.values(this.parts)) for (const r of p.roots) {
+      const goal = r.userData.home.clone().add(r.userData.offset);
+      r.position.lerp(goal, 1 - Math.exp(-dt * 4.5));
+    }
+
+    for (const d of this.decor) {
+      if (d.kind === "edge") {
+        const want = d.part.mode === this.mode && this.xray && !this.isolated ? 0.28 : 0;
+        d.cur += (want - d.cur) * k;
+        d.obj.material.opacity = d.cur;
+        d.obj.visible = d.cur > 0.01;
+      }
+    }
+
+    for (const f of this.flows) {
+      const want = this.flowOn && f.mode === this.mode && !this.isolated ? 0.95 : 0;
+      f.cur += (want - f.cur) * k;
+      f.mat.opacity = f.cur;
+      f.im.visible = f.cur > 0.01;
+      if (!f.im.visible) continue;
+      const mtx = new THREE.Matrix4();
+      const speed = 38 / f.len;
+      for (let i = 0; i < f.n; i++) {
+        const u = (i / f.n + time * speed + f.phase) % 1;
+        mtx.makeTranslation(f.curve.getPointAt(u));
+        f.im.setMatrixAt(i, mtx);
+      }
+      f.im.instanceMatrix.needsUpdate = true;
+    }
+
+    for (const pl of this.plumes) {
+      const want = pl.mode === this.mode && !this.isolated ? 1 : 0;
+      pl.cur += (want - pl.cur) * k;
+      const u = (pl.t + time * 0.05 * (pl.scale > 0.8 ? 1 : 1.6)) % 1;
+      const s = pl.s;
+      const sz = (pl.spread * 1.4 + u * pl.spread * 2.4);
+      s.scale.set(sz, sz, 1);
+      s.position.set(pl.origin.x + Math.sin(pl.seed + u * 3) * pl.spread * 0.25 + u * 40 * pl.scale,
+        pl.origin.y + u * 220 * pl.scale, pl.origin.z + Math.cos(pl.seed + u * 2) * pl.spread * 0.2);
+      s.material.opacity = pl.cur * Math.sin(Math.PI * u) * 0.55;
+      s.visible = s.material.opacity > 0.01;
+    }
+
+    if (this.camAnim) {
+      const a = this.camAnim;
+      a.t = Math.min(1, a.t + dt / a.dur);
+      const e = easeInOut(a.t);
+      this.camera.position.lerpVectors(a.p0, a.p1, e);
+      this.controls.target.lerpVectors(a.t0, a.t1, e);
+      if (a.t >= 1) this.camAnim = null;
+    }
+    this.controls.autoRotate = (this.autoSpin && !this.camAnim) || (!!this.isolated && !this.camAnim);
+    this.controls.autoRotateSpeed = this.isolated ? 1.1 : 0.35;
+    this.controls.update();
+    if (this.cb.onFrame) this.cb.onFrame();
+    this.renderer.render(this.scene, this.camera);
+  }
+}

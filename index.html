@@ -1,121 +1,388 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8" />
-    <title>3D Model Viewer</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            background: linear-gradient(135deg, #0d0f12, #1a1d21);
-            color: #eee;
-            font-family: "Segoe UI", Arial, sans-serif;
-            display: flex;
-            height: 100vh;
-            overflow: hidden;
-        }
-
-        /* Sidebar */
-        #sidebar {
-            width: 260px;
-            background: rgba(15, 17, 19, 0.85);
-            backdrop-filter: blur(10px);
-            padding: 20px;
-            border-right: 1px solid #0a0a0a;
-            box-shadow: 0 0 18px rgba(0,0,0,0.6);
-            overflow-y: auto;
-        }
-
-        #sidebar h1 {
-            font-size: 22px;
-            margin-bottom: 18px;
-            font-weight: 600;
-            letter-spacing: 0.6px;
-            color: #d7d7d7;
-        }
-
-        .model-btn {
-            width: 100%;
-            padding: 14px;
-            margin-bottom: 12px;
-            background: #1f2225;
-            color: #e0e0e0;
-            border: 1px solid #2c2f33;
-            border-radius: 8px;
-            cursor: pointer;
-            text-align: left;
-            font-size: 15px;
-            transition: 0.18s ease;
-        }
-        .model-btn:hover {
-            background: #2a2d31;
-            transform: translateX(3px);
-            border-color: #3d91ff;
-            box-shadow: 0 0 6px #3d91ff55;
-        }
-
-        /* Viewer */
-        #viewer {
-            flex: 1;
-            position: relative;
-        }
-
-        #loading {
-            position: absolute;
-            top: 15px;
-            left: 15px;
-            background: rgba(0,0,0,0.55);
-            padding: 9px 14px;
-            border-radius: 6px;
-            font-size: 14px;
-            letter-spacing: 0.3px;
-            color: #d5d5d5;
-            border: 1px solid #222;
-            box-shadow: 0 0 8px rgba(0,0,0,0.25);
-        }
-
-        /* Description Box */
-        #description-box {
-            position: absolute;
-            bottom: 20px;
-            left: 20px;
-
-            max-width: 350px;
-            padding: 14px 16px;
-
-            background: rgba(0, 0, 0, 0.55);
-            border: 1px solid #222;
-            border-radius: 8px;
-            color: #ddd;
-
-            font-size: 14px;
-            line-height: 1.35;
-            letter-spacing: 0.2px;
-
-            backdrop-filter: blur(6px);
-            box-shadow: 0 0 10px rgba(0,0,0,0.3);
-            white-space: pre-line;
-        }
-    </style>
+  <meta charset="utf-8" />
+  <title>Nuclear Plant Explorer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="An interactive 3D model of a nuclear power plant and a small modular reactor, with sourced data on why nuclear energy matters." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='4' fill='%233d91ff'/%3E%3Cg fill='none' stroke='%233d91ff' stroke-width='2'%3E%3Cellipse cx='16' cy='16' rx='14' ry='5.5'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5.5' transform='rotate(60 16 16)'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5.5' transform='rotate(120 16 16)'/%3E%3C/g%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+  </script>
 </head>
-
 <body>
 
-    <div id="sidebar">
-        <h1>3D Model Viewer</h1>
+<aside id="sidebar">
+  <a class="brand" href="#/home">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="3.6" fill="#3d91ff"/><g fill="none" stroke="#3d91ff" stroke-width="1.6"><ellipse cx="16" cy="16" rx="13.5" ry="5.2"/><ellipse cx="16" cy="16" rx="13.5" ry="5.2" transform="rotate(60 16 16)"/><ellipse cx="16" cy="16" rx="13.5" ry="5.2" transform="rotate(120 16 16)"/></g></svg>
+    <div>
+      <h1>Nuclear Plant Explorer</h1>
+      <p>Drew van der Have</p>
+    </div>
+  </a>
 
-        <button class="model-btn" data-file="reactor_vessel.stl">Reactor Vessel</button>
-        <button class="model-btn" data-file="Steam_Generator.stl">Steam Generator</button>
+  <nav id="nav">
+    <a href="#/home" data-route="home">Home</a>
+    <a href="#/plant" data-route="plant">3D Plant</a>
+    <a href="#/data" data-route="data">The Data</a>
+    <a href="#/smr" data-route="smr">Why SMRs</a>
+    <a href="#/sources" data-route="sources">Sources</a>
+  </nav>
+
+  <div id="plant-controls" hidden>
+    <div class="label">Plant type</div>
+    <div class="seg" id="mode-seg">
+      <button data-mode="pwr" class="on">Large PWR</button>
+      <button data-mode="smr">SMR</button>
     </div>
 
-    <div id="viewer">
-        <div id="loading">Select a model to load...</div>
-        <div id="description-box"></div>
+    <div class="tabs" id="view-tabs">
+      <button data-tab="overview" class="on">Overview</button>
+      <button data-tab="parts">Parts</button>
     </div>
 
-    <script type="module" src="mainscript.js"></script>
+    <div id="overview-panel">
+      <p class="mode-blurb" id="mode-blurb"></p>
+      <label class="toggle"><input type="checkbox" id="flow-toggle" checked><span></span>Show coolant and steam flow</label>
+      <label class="toggle"><input type="checkbox" id="spin-toggle" checked><span></span>Auto rotate</label>
+      <div class="legend" id="flow-legend">
+        <div><i style="background:#ff7043"></i>Hot primary water</div>
+        <div><i style="background:#3d91ff"></i>Cold primary water</div>
+        <div><i style="background:#f2f5f8"></i>Steam</div>
+        <div><i style="background:#6fd3ff"></i>Feedwater</div>
+        <div><i style="background:#4aa8a0"></i>Cooling water</div>
+      </div>
+    </div>
 
+    <div id="parts-panel" hidden>
+      <label class="toggle"><input type="checkbox" id="xray-toggle" checked><span></span>X-ray walls</label>
+      <p class="hint-small">Hover a part to find it inside the plant. Click to pull it out.</p>
+      <div id="part-list"></div>
+    </div>
+  </div>
+
+  <footer class="side-foot">Every statistic links to its <a href="#/sources">source</a>.</footer>
+</aside>
+
+<main id="main">
+
+  <!-- ============ HOME ============ -->
+  <section id="view-home" class="view">
+    <div class="hero">
+      <div class="hero-canvas" id="hero-canvas"></div>
+      <div class="hero-shade"></div>
+      <div class="hero-text">
+        <div class="eyebrow">Interactive engineering explainer</div>
+        <h2>Clean power that runs all night, all winter, every day.</h2>
+        <p class="lead">Nuclear plants make about 18% of U.S. electricity<sup data-cite="eia_mix"></sup> with lifecycle emissions as low as wind<sup data-cite="ipcc_ar5"></sup>. Explore how a plant works, part by part, then see the numbers behind why we should be building more of them.</p>
+        <div class="btn-row">
+          <a class="btn primary" href="#/plant">Explore the 3D plant</a>
+          <a class="btn" href="#/data">See the data</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="page">
+      <div class="stats">
+        <div class="stat"><b data-count="90.8" data-dec="1">90.8</b><span>%</span><p>Capacity factor in 2024, the highest of any U.S. source<sup data-cite="eia_cf_nonfossil"></sup></p></div>
+        <div class="stat"><b data-count="12">12</b><span>g</span><p>CO₂e per kWh over its full lifecycle (IPCC median)<sup data-cite="ipcc_ar5"></sup></p></div>
+        <div class="stat"><b data-count="0.03" data-dec="2">0.03</b><span></span><p>Deaths per TWh, on par with wind and solar<sup data-cite="owid_deaths"></sup></p></div>
+        <div class="stat"><b data-count="80">80</b><span>yr</span><p>Maximum licensed operating life in the U.S.<sup data-cite="nrc_slr"></sup></p></div>
+      </div>
+
+      <section class="block">
+        <h3>What is nuclear energy?</h3>
+        <div class="two">
+          <div>
+            <p>Every atom has a nucleus. When a heavy uranium nucleus absorbs a neutron, it can split in two. That split is called <em>fission</em>, and it releases a burst of heat plus a few more neutrons that go on to split more atoms. Controlled carefully, that chain reaction becomes a steady source of heat.</p>
+            <p>A nuclear power plant is really a steam plant. Instead of burning coal or gas to boil water, it uses the heat from fission. No combustion means no smoke stack and almost no carbon emissions while it runs.</p>
+            <div class="pellet">
+              <div class="pellet-dot"></div>
+              <div>One fingertip sized fuel pellet holds about as much energy as <b>1 ton of coal</b>, <b>149 gallons of oil</b>, or <b>17,000 cubic feet of natural gas</b>.<sup data-cite="nei_fuel"></sup></div>
+            </div>
+          </div>
+          <div>
+            <div class="steps-title">How a pressurized water reactor makes power<sup data-cite="nrc_pwr"></sup></div>
+            <ol class="steps">
+              <li><a href="#/plant?part=core"><span>1</span><div><b>Fission makes heat</b><p>The core inside the reactor vessel heats water that is kept under high pressure so it can't boil.</p></div></a></li>
+              <li><a href="#/plant?part=sg"><span>2</span><div><b>Heat moves to a second loop</b><p>The primary loop carries heat to the steam generators, which boil separate, clean water into steam.</p></div></a></li>
+              <li><a href="#/plant?part=turbine"><span>3</span><div><b>Steam spins a turbine</b><p>The steam line feeds the turbine, which turns the generator.</p></div></a></li>
+              <li><a href="#/plant?part=condenser"><span>4</span><div><b>Cool, condense, repeat</b><p>Used steam is condensed back into water and pumped back to the steam generators.</p></div></a></li>
+            </ol>
+            <p class="small muted">Click a step to jump to that part in the 3D model.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <h3>The case for nuclear</h3>
+        <div class="cards three">
+          <a class="card" href="#/data?s=reliability">
+            <div class="card-k">Reliable</div>
+            <p>Nuclear ran at a 90.8% capacity factor in 2024. Wind ran at 34.3% and solar PV at 23.2%.<sup data-cite="eia_cf_nonfossil"></sup> Plants refuel only every 18 to 24 months.<sup data-cite="eia_outage_2019"></sup></p>
+            <span class="more">See reliability data</span>
+          </a>
+          <a class="card" href="#/data?s=clean">
+            <div class="card-k">Clean and safe</div>
+            <p>Lifecycle emissions of 12 g CO₂e/kWh versus 820 for coal and 490 for gas.<sup data-cite="ipcc_ar5"></sup> Per unit of electricity, coal is linked to about 820 times more deaths.<sup data-cite="owid_deaths"></sup></p>
+            <span class="more">See emissions and safety</span>
+          </a>
+          <a class="card" href="#/data?s=land">
+            <div class="card-k">Compact</div>
+            <p>A 1,000 MW nuclear plant needs just over one square mile. Matching its output takes up to 75 times the land with solar and up to 360 times with wind.<sup data-cite="nei_land"></sup></p>
+            <span class="more">See land use</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="block smr-teaser">
+        <div>
+          <div class="eyebrow">The next step</div>
+          <h3>Small modular reactors</h3>
+          <p>SMRs are reactors of up to 300 MW(e) per unit that can be factory built and shipped to a site.<sup data-cite="iaea_smr"></sup> They cool themselves passively and can be added one module at a time. The NRC approved NuScale's 77 MWe module design in May 2025.<sup data-cite="nrc_nuscale"></sup></p>
+          <div class="btn-row">
+            <a class="btn primary" href="#/plant?mode=smr">View the SMR in 3D</a>
+            <a class="btn" href="#/smr">Why SMRs</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="block cta">
+        <h3>Invest in clean, firm power</h3>
+        <p>Wind and solar are now the cheapest new energy on paper,<sup data-cite="lazard_2026"></sup> and they should keep growing. But a grid also needs power that is there at 3 a.m. in January with no wind. Today that job mostly goes to gas and coal, which made about 58% of U.S. electricity in 2025.<sup data-cite="eia_mix"></sup> Nuclear is the proven, carbon free way to do that job, and SMRs could make it faster and cheaper to build.</p>
+        <div class="cards three">
+          <div class="card static"><div class="card-k">Build the order book</div><p>DOE found that committed orders for 5 to 10 units of a single design are needed to get advanced reactors to commercial scale.<sup data-cite="doe_liftoff"></sup> Repeat builds are how costs come down.</p></div>
+          <div class="card static"><div class="card-k">Reuse what we have</div><p>DOE identified nearly 400 existing and retired coal plant sites suitable for an advanced nuclear plant, with grid connections already in place.<sup data-cite="doe_liftoff"></sup></p></div>
+          <div class="card static"><div class="card-k">Keep what works</div><p>Existing reactors can now be licensed to run for up to 80 years.<sup data-cite="nrc_slr"></sup> Extending them is one of the cheapest sources of clean power we have.</p></div>
+        </div>
+        <p class="small muted">What you can do: learn the numbers, share them, ask your representatives where they stand on nuclear licensing and funding, and consider a career in the field. The industry needs engineers.</p>
+      </section>
+
+      <section class="block counter">
+        <h3>The fair counterpoints</h3>
+        <p class="muted">An honest case should face the strongest arguments against it.</p>
+        <ul class="cons">
+          <li><b>New plants are expensive.</b> Lazard's 2026 estimate for new nuclear is $175 to $255 per MWh, the highest of the major sources.<sup data-cite="utilitydive_lazard"></sup></li>
+          <li><b>Projects run late and over budget.</b> NuScale's first U.S. SMR project was cancelled in 2023 after its target price rose from $55 to $89 per MWh,<sup data-cite="nreca_cfpp"></sup> and Ontario's first SMR will miss its 2030 date and cost estimate.<sup data-cite="pe_darlington"></sup></li>
+          <li><b>Waste still lacks a permanent home.</b> Used fuel is stored safely on site today, but the U.S. is still working toward consent based storage and a final repository.<sup data-cite="doe_waste"></sup></li>
+        </ul>
+        <p>These are real. They are also problems of cost and execution, not physics, and they shrink with repetition. As Our World in Data puts it, the bigger choice is not nuclear versus renewables, it is getting off fossil fuels.<sup data-cite="owid_safest"></sup> Nuclear makes that easier.</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============ 3D PLANT ============ -->
+  <section id="view-plant" class="view viewer-view" hidden>
+    <div id="plant-canvas"></div>
+    <div id="loading">Loading models...</div>
+    <div id="mode-chip"></div>
+    <div id="hover-label" hidden></div>
+    <div id="desc-card" hidden>
+      <div class="desc-top">
+        <span class="tag" id="desc-group"></span>
+        <div class="desc-nav">
+          <button id="desc-prev" aria-label="Previous part">‹</button>
+          <button id="desc-next" aria-label="Next part">›</button>
+        </div>
+      </div>
+      <h3 id="desc-title"></h3>
+      <div class="desc-sec"><div class="k">What it does</div><p id="desc-what"></p></div>
+      <div class="desc-sec"><div class="k">Why it's there</div><p id="desc-why"></p></div>
+      <div class="desc-fact" id="desc-fact"></div>
+      <button class="btn back" id="desc-back">Back to full model</button>
+    </div>
+    <div id="view-hint">Drag to orbit · Scroll to zoom · Right drag to pan</div>
+  </section>
+
+  <!-- ============ DATA ============ -->
+  <section id="view-data" class="view" hidden>
+    <div class="page">
+      <header class="page-head">
+        <div class="eyebrow">The Data</div>
+        <h2>How much better is nuclear, really?</h2>
+        <p class="lead">Every chart below uses official or peer reviewed data, and every number links to its source. Hover any chart for details. Nuclear is shown in <span class="blue">blue</span>.</p>
+      </header>
+
+      <section class="block chart-block" id="s-reliability">
+        <div class="chart-head">
+          <div>
+            <h3>Reliability: capacity factor</h3>
+            <p class="muted">The share of the year a plant's maximum possible output it actually produced. Higher means more energy from every megawatt built.</p>
+          </div>
+          <div class="seg small" id="cf-year"><button data-y="2023">2023</button><button data-y="2024" class="on">2024</button></div>
+        </div>
+        <div class="chart" id="chart-cf"></div>
+        <p class="src">Source: EIA Electric Power Annual, Tables 4.08.A and 4.08.B<sup data-cite="eia_cf_fossil,eia_cf_nonfossil"></sup>. Nuclear runs highest because reactors operate at or near full output all year.<sup data-cite="eia_faq_cf"></sup></p>
+      </section>
+
+      <section class="block chart-block">
+        <h3>Hours of full power output in a year</h3>
+        <p class="muted">The same 2024 capacity factors, shown as equivalent hours at full output out of the 8,760 hours in a year.</p>
+        <div id="chart-hours" class="hours"></div>
+        <p class="src">Calculated as capacity factor × 8,760 hours, from EIA 2024 data<sup data-cite="eia_cf_fossil,eia_cf_nonfossil"></sup>.</p>
+      </section>
+
+      <section class="block chart-block">
+        <h3>Downtime: refueling outages are getting shorter</h3>
+        <p class="muted">U.S. reactors refuel every 18 to 24 months, scheduled for spring and fall when demand is low.<sup data-cite="eia_outage_2019"></sup> Averaged out, a ~35 day outage every 18 to 24 months is roughly 17 to 23 days offline per year, and that downtime is already included in the 90%+ capacity factor above.</p>
+        <div class="chart" id="chart-outage"></div>
+        <p class="src">Average U.S. refueling outage length. Source: EIA Today in Energy, using NRC data<sup data-cite="eia_outage_2021,eia_outage_2018,eia_outage_2019,eia_outage_2022,eia_outage_2023"></sup>.</p>
+      </section>
+
+      <section class="block chart-block" id="s-clean">
+        <div class="chart-head">
+          <div>
+            <h3>Lifecycle greenhouse gas emissions</h3>
+            <p class="muted">Grams of CO₂ equivalent per kWh, counting mining, construction, operation and decommissioning. Bars are medians; lines show the full range of studies.</p>
+          </div>
+          <div class="seg small" id="co2-scale"><button data-s="lin" class="on">Linear</button><button data-s="log">Log</button></div>
+        </div>
+        <div class="chart" id="chart-co2"></div>
+        <p class="src">Source: IPCC AR5 WGIII Annex III, Table A.III.2 (2014)<sup data-cite="ipcc_ar5"></sup>. The newer UNECE (2021) assessment used by Our World in Data puts nuclear lower still.<sup data-cite="owid_safest"></sup></p>
+      </section>
+
+      <section class="block chart-block">
+        <div class="chart-head">
+          <div>
+            <h3>Safety: deaths per terawatt hour</h3>
+            <p class="muted">Deaths from accidents and air pollution per TWh of electricity (about one year of power for 150,000 people in the EU). Nuclear includes Chernobyl and Fukushima.</p>
+          </div>
+          <div class="seg small" id="death-scale"><button data-s="lin">Linear</button><button data-s="log" class="on">Log</button></div>
+        </div>
+        <div class="chart" id="chart-deaths"></div>
+        <p class="src">Source: Our World in Data, from Markandya & Wilkinson (2007), Sovacool et al. (2016) and UNSCEAR<sup data-cite="owid_deaths,owid_safest"></sup>.</p>
+      </section>
+
+      <section class="block chart-block" id="s-land">
+        <h3>Land needed to match one 1,000 MW nuclear plant</h3>
+        <p class="muted">Squares are drawn to scale by area. The lighter square is the low estimate, the full square the high estimate.</p>
+        <div class="chart" id="chart-land"></div>
+        <p class="src">Source: Nuclear Energy Institute, "Land Requirements for Carbon-Free Technologies" (2015)<sup data-cite="nei_land"></sup>. NEI is an industry group; the result follows directly from the capacity factor gap shown above.</p>
+      </section>
+
+      <section class="block chart-block" id="s-cost">
+        <h3>Cost: the honest picture</h3>
+        <p class="muted">Unsubsidized levelized cost of energy for new plants, $ per MWh. New nuclear is currently the most expensive option on this measure.</p>
+        <div class="chart" id="chart-lcoe"></div>
+        <p class="src">Source: Lazard LCOE+ Version 19.0, July 2026<sup data-cite="lazard_2026,utilitydive_lazard"></sup>.</p>
+        <div class="callout">
+          <b>Why it is still worth it.</b> LCOE prices a megawatt hour, but not <em>when</em> it shows up. Lazard itself publishes a separate "cost of firming intermittency" analysis for wind and solar for that reason.<sup data-cite="lazard_2026"></sup> A nuclear plant also runs for up to 80 years,<sup data-cite="nrc_slr"></sup> and a single site does the work of a far larger wind or solar footprint, as the chart below shows.
+        </div>
+      </section>
+
+      <section class="block chart-block">
+        <div class="chart-head">
+          <div>
+            <h3>Capacity you'd have to build to match nuclear's output</h3>
+            <p class="muted">Nameplate capacity needed to produce the same energy in a year as the nuclear capacity on the slider, using 2024 capacity factors. This ignores storage, which wind and solar would also need to cover the hours they can't produce.</p>
+          </div>
+        </div>
+        <div class="slider-row">
+          <label for="gw-slider">Nuclear capacity</label>
+          <input type="range" id="gw-slider" min="1" max="20" value="1" step="1" />
+          <output id="gw-out">1 GW</output>
+        </div>
+        <div class="chart" id="chart-equiv"></div>
+        <p class="src">Calculated as nuclear GW × (90.8% ÷ source capacity factor), from EIA 2024 data<sup data-cite="eia_cf_fossil,eia_cf_nonfossil"></sup>.</p>
+      </section>
+
+      <section class="block chart-block calc" id="s-calc">
+        <h3>What if nuclear replaced fossil power?</h3>
+        <p class="muted">Pick a fuel and how much of its 2025 U.S. generation to replace with nuclear.</p>
+        <div class="calc-controls">
+          <div class="seg" id="calc-fuel"><button data-f="coal" class="on">Coal</button><button data-f="gas">Natural gas</button></div>
+          <div class="slider-row">
+            <label for="calc-pct">Share replaced</label>
+            <input type="range" id="calc-pct" min="0" max="100" value="50" step="5" />
+            <output id="calc-pct-out">50%</output>
+          </div>
+        </div>
+        <div class="calc-grid">
+          <div class="calc-out"><b id="o-twh">0</b><span>TWh per year replaced</span></div>
+          <div class="calc-out hl"><b id="o-co2">0</b><span>million tons CO₂e avoided per year</span></div>
+          <div class="calc-out"><b id="o-cars">0</b><span>cars off the road, equivalent</span></div>
+          <div class="calc-out"><b id="o-lives">0</b><span>deaths avoided per year (est.)</span></div>
+          <div class="calc-out"><b id="o-large">0</b><span>1,000 MW reactors needed</span></div>
+          <div class="calc-out"><b id="o-smr">0</b><span>or 77 MWe SMR modules</span></div>
+        </div>
+        <div class="calc-bars">
+          <div class="cb-row"><span>Before</span><div class="cb-track"><div class="cb-fill before" id="cb-before"></div></div><em id="cb-before-v"></em></div>
+          <div class="cb-row"><span>After</span><div class="cb-track"><div class="cb-fill after" id="cb-after"></div></div><em id="cb-after-v"></em></div>
+        </div>
+        <p class="src">Method: 2025 generation from EIA (coal ≈17%, gas ≈41% of 4,430 TWh)<sup data-cite="eia_mix"></sup>; emissions use IPCC median lifecycle factors (coal 820, gas 490, nuclear 12 g/kWh)<sup data-cite="ipcc_ar5"></sup>; deaths use OWID rates (coal 24.62, gas 2.82, nuclear 0.03 per TWh)<sup data-cite="owid_deaths"></sup>; cars at 4.6 t CO₂ per year<sup data-cite="epa_car"></sup>; reactors assume the 2024 fleet capacity factor of 90.8%<sup data-cite="eia_cf_nonfossil"></sup> and 77 MWe modules<sup data-cite="nrc_us460"></sup>. A simplified estimate, not a grid model.</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============ SMR ============ -->
+  <section id="view-smr" class="view" hidden>
+    <div class="page">
+      <header class="page-head">
+        <div class="eyebrow">Why SMRs</div>
+        <h2>Smaller reactors, built like products instead of projects</h2>
+        <p class="lead">Small modular reactors produce up to 300 MW(e) per unit, about a third of a traditional reactor, and can be factory assembled and shipped to a site.<sup data-cite="iaea_smr"></sup></p>
+        <div class="btn-row"><a class="btn primary" href="#/plant?mode=smr">View the SMR in 3D</a></div>
+      </header>
+
+      <section class="block">
+        <h3>Large PWR vs. SMR</h3>
+        <div class="table-wrap">
+        <table class="compare">
+          <thead><tr><th></th><th>Large PWR</th><th class="blue">SMR (integral PWR)</th></tr></thead>
+          <tbody>
+            <tr><td>Output per unit</td><td>Around 1,000 MWe or more<sup data-cite="wna_smr"></sup></td><td>Up to 300 MW(e)<sup data-cite="iaea_smr"></sup>. NuScale US460: 77 MWe per module, 6 modules, 462 MWe<sup data-cite="nrc_us460"></sup></td></tr>
+            <tr><td>Primary loop</td><td>Separate vessel, steam generators, pumps and large connecting pipes<sup data-cite="nrc_pwr_manual"></sup></td><td>Core, steam generator and pressurizer inside one vessel; no large external pipes</td></tr>
+            <tr><td>Coolant circulation</td><td>Electric reactor coolant pumps<sup data-cite="nrc_pwr"></sup></td><td>Natural circulation using convection and gravity<sup data-cite="nrc_nuscale"></sup></td></tr>
+            <tr><td>Emergency cooling</td><td>Pumps and safety systems that need power<sup data-cite="nrc_pwr"></sup></td><td>Passive: no added water, power or operator action needed<sup data-cite="doe_nuscale"></sup></td></tr>
+            <tr><td>How it's built</td><td>Major components shipped in, plant largely built on site<sup data-cite="wna_smr"></sup></td><td>Factory assembled modules shipped to site<sup data-cite="iaea_smr"></sup></td></tr>
+            <tr><td>Upfront cost per unit</td><td>Very large</td><td>Significantly lower capital outlay per unit, less financial risk<sup data-cite="wna_smr"></sup></td></tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="block">
+        <h3>Why they matter</h3>
+        <div class="cards three">
+          <div class="card static"><div class="card-k">Fit more places</div><p>A smaller footprint lets SMRs go where a large plant can't,<sup data-cite="iaea_smr"></sup> including retiring coal sites that already have grid connections.<sup data-cite="doe_liftoff"></sup></p></div>
+          <div class="card static"><div class="card-k">Safer by design</div><p>Lower power and passive cooling mean the reactor can shut down and cool itself without pumps or operators.<sup data-cite="doe_nuscale"></sup></p></div>
+          <div class="card static"><div class="card-k">Grow with demand</div><p>Utilities can add modules as demand grows, instead of betting billions on one giant unit.<sup data-cite="wna_smr"></sup></p></div>
+        </div>
+      </section>
+
+      <section class="block">
+        <h3>Where things actually stand</h3>
+        <ol class="timeline">
+          <li><time>2023</time><div><b>First SMR design certified in the U.S.</b><p>NRC certifies NuScale's 50 MWe module design.<sup data-cite="doe_nuscale"></sup></p></div></li>
+          <li class="bad"><time>Nov 2023</time><div><b>First U.S. SMR project cancelled</b><p>The Utah Carbon Free Power Project ends after its target power price rose from $55 to $89/MWh and estimated cost from $5.3B to $9.3B.<sup data-cite="nreca_cfpp"></sup></p></div></li>
+          <li><time>Apr 2025</time><div><b>Canada authorizes construction</b><p>Ontario Power Generation is licensed to build a 300 MWe BWRX-300 at Darlington, the first grid scale SMR in the G7.<sup data-cite="cnsc_darlington,pe_darlington"></sup></p></div></li>
+          <li><time>May 2025</time><div><b>NRC approves the 77 MWe US460</b><p>Standard design approval for the uprated six module plant, completed ahead of schedule and under budget.<sup data-cite="nrc_nuscale"></sup></p></div></li>
+          <li class="bad"><time>2026</time><div><b>First of a kind growing pains</b><p>OPG says Darlington Unit 1 will miss its October 2030 target and C$7.7B estimate as engineering of the first unit continues.<sup data-cite="pe_darlington"></sup></p></div></li>
+        </ol>
+        <p>The pattern is familiar: first units are slow and expensive. That is exactly why the investment case is about building a <em>fleet</em> of the same design, not a one off.<sup data-cite="doe_liftoff"></sup></p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============ SOURCES ============ -->
+  <section id="view-sources" class="view" hidden>
+    <div class="page">
+      <header class="page-head">
+        <div class="eyebrow">Sources</div>
+        <h2>Where every number comes from</h2>
+        <p class="lead">Statistics were checked against these sources in December 2026. Government datasets (EIA, NRC, IPCC) were used wherever possible; industry sources are labeled as such.</p>
+      </header>
+      <ol id="source-list" class="sources"></ol>
+      <p class="small muted">3D models: reactor vessel and steam generator are my own SolidWorks parts. All other components are simplified models built for this site and are not to scale.</p>
+    </div>
+  </section>
+
+</main>
+
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
