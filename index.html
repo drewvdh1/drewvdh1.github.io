@@ -45,6 +45,8 @@
       <button data-tab="parts">Parts</button>
     </div>
 
+    <label class="toggle xray-toggle"><input type="checkbox" id="xray-toggle"><span></span>X-ray walls</label>
+
     <div id="overview-panel">
       <p class="mode-blurb" id="mode-blurb"></p>
       <label class="toggle"><input type="checkbox" id="flow-toggle" checked><span></span>Show coolant and steam flow</label>
@@ -59,7 +61,6 @@
     </div>
 
     <div id="parts-panel" hidden>
-      <label class="toggle"><input type="checkbox" id="xray-toggle" checked><span></span>X-ray walls</label>
       <p class="hint-small">Hover a part to find it inside the plant. Click to pull it out.</p>
       <div id="part-list"></div>
     </div>

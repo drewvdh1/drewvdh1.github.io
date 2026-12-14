@@ -93,7 +93,8 @@ function setMode(mode) {
 
 function updateChip() {
   const m = MODE_INFO[viewer.mode];
-  $("#mode-chip").innerHTML = `<b>${m.chip}</b><span>${tab === "parts" ? "X-ray on. Hover a part, click to pull it out." : "Hover any part. Click to inspect it."}</span>`;
+  const xr = $("#xray-toggle").checked;
+  $("#mode-chip").innerHTML = `<b>${m.chip}</b><span>${xr ? "X-ray on. Hover a part, click to pull it out." : "Hover any part. Click to inspect it."}</span>`;
 }
 
 function setTab(t) {
@@ -101,8 +102,8 @@ function setTab(t) {
   $$("#view-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("#overview-panel").hidden = t !== "overview";
   $("#parts-panel").hidden = t !== "parts";
-  viewer.setXray(t === "parts" && $("#xray-toggle").checked);
-  if (t === "parts") viewer.setAutoSpin(false);
+  if (t === "parts") { $("#xray-toggle").checked = true; viewer.setAutoSpin(false); }
+  viewer.setXray($("#xray-toggle").checked);
   updateChip();
 }
 
@@ -148,7 +149,7 @@ $$("#mode-seg button").forEach(b => b.addEventListener("click", () => setMode(b.
 $$("#view-tabs button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "overview") selectPart(null); setTab(b.dataset.tab); }));
 $("#flow-toggle").addEventListener("change", e => viewer.setFlow(e.target.checked));
 $("#spin-toggle").addEventListener("change", e => viewer.setAutoSpin(e.target.checked));
-$("#xray-toggle").addEventListener("change", e => viewer.setXray(e.target.checked && tab === "parts"));
+$("#xray-toggle").addEventListener("change", e => { viewer.setXray(e.target.checked); updateChip(); });
 $("#desc-back").addEventListener("click", () => selectPart(null));
 $("#desc-prev").addEventListener("click", () => stepPart(-1));
 $("#desc-next").addEventListener("click", () => stepPart(1));
@@ -332,6 +333,7 @@ function route() {
   if (r === "home") {
     if (selected) selectPart(null, true);
     setTab("overview");
+    viewer.setXray(false);
     viewer.moveTo(heroHost);
     viewer.setInteractive(false);
     viewer.setAutoSpin(true);
@@ -341,6 +343,7 @@ function route() {
     if (prev === null) countUp();
   } else if (r === "plant") {
     viewer.moveTo(plantHost);
+    viewer.setXray($("#xray-toggle").checked);
     viewer.setInteractive(true);
     viewer.setShift(viewerShift());
     viewer.resume();
