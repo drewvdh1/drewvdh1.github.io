@@ -43,9 +43,11 @@
     <div class="tabs" id="view-tabs">
       <button data-tab="overview" class="on">Overview</button>
       <button data-tab="parts">Parts</button>
+      <button data-tab="fail">Failures</button>
+      <button data-tab="game">Game</button>
     </div>
 
-    <label class="toggle xray-toggle"><input type="checkbox" id="xray-toggle"><span></span>X-ray walls</label>
+    <label class="toggle" id="xray-row"><input type="checkbox" id="xray-toggle"><span></span>X-ray walls</label>
 
     <div id="overview-panel">
       <p class="mode-blurb" id="mode-blurb"></p>
@@ -60,9 +62,15 @@
       </div>
     </div>
 
-    <div id="parts-panel" hidden>
-      <p class="hint-small">Hover a part to find it inside the plant. Click to pull it out.</p>
+    <div id="list-panel" hidden>
+      <p class="hint-small" id="list-hint"></p>
       <div id="part-list"></div>
+    </div>
+
+    <div id="game-panel" hidden>
+      <p class="mode-blurb">You're on shift in the control room. Read each problem, then click the part in the plant you think needs fixing. Three tries per problem; fewer tries, more points.</p>
+      <button class="btn primary" id="game-new">New game</button>
+      <p class="hint-small" id="game-best"></p>
     </div>
   </div>
 
@@ -182,12 +190,12 @@
     <div id="loading">Loading models...</div>
     <div id="mode-chip"></div>
     <div id="hover-label" hidden></div>
-    <div id="desc-card" hidden>
+    <div id="desc-card" class="panel-card" hidden>
       <div class="desc-top">
         <span class="tag" id="desc-group"></span>
         <div class="desc-nav">
-          <button id="desc-prev" aria-label="Previous part">‹</button>
-          <button id="desc-next" aria-label="Next part">›</button>
+          <button class="js-prev" aria-label="Previous part">‹</button>
+          <button class="js-next" aria-label="Next part">›</button>
         </div>
       </div>
       <h3 id="desc-title"></h3>
@@ -196,6 +204,24 @@
       <div class="desc-fact" id="desc-fact"></div>
       <button class="btn back" id="desc-back">Back to full model</button>
     </div>
+    <div id="fail-card" class="panel-card" hidden>
+      <div class="desc-top">
+        <span class="tag red">Failure analysis</span>
+        <div class="desc-nav">
+          <button class="js-prev" aria-label="Previous part">‹</button>
+          <button class="js-next" aria-label="Next part">›</button>
+        </div>
+      </div>
+      <h3 id="fail-title"></h3>
+      <div class="meter-wrap"><div class="meter" id="fail-meter"></div><div class="meter-level" id="fail-level"></div></div>
+      <div class="desc-sec"><div class="k">What happens</div><p id="fail-happens"></p></div>
+      <div class="desc-sec"><div class="k">Worst case</div><p id="fail-worst"></p></div>
+      <div class="desc-sec"><div class="k">What prevents it</div><p id="fail-guard"></p></div>
+      <div class="desc-fact red" id="fail-event"></div>
+      <p class="meter-note">Severity is my rating of the worst realistic outcome, assuming backup systems work.</p>
+      <button class="btn back" id="fail-back">Clear</button>
+    </div>
+    <div id="game-card" class="panel-card top" hidden></div>
     <div id="view-hint">Drag to orbit · Scroll to zoom · Right drag to pan</div>
   </section>
 

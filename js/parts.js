@@ -115,7 +115,7 @@ export const SMR_PARTS = [
   },
   {
     id: "smr_cnv", name: "Containment Vessel", group: "Module",
-    what: "A steel pressure vessel around each reactor, kept under a vacuum during operation.",
+    what: "A steel pressure vessel that wraps around each reactor vessel.",
     why: "Each module gets its own containment, so a problem in one stays in one.",
     fact: "Part of the NRC approved US460 standard design.", src: "nrc_nuscale"
   },

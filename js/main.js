@@ -1,5 +1,6 @@
 import { PlantViewer } from "./plant.js";
 import { PWR_PARTS, SMR_PARTS } from "./parts.js";
+import { FAILURES, SEVERITY, SCENARIOS } from "./failures.js";
 import * as D from "./data.js";
 import { HBar, Line, Squares } from "./charts.js";
 
@@ -27,34 +28,44 @@ $("#source-list").innerHTML = SRC_IDS.map(id => {
 const PARTS = Object.fromEntries([...PWR_PARTS, ...SMR_PARTS].map(p => [p.id, p]));
 const MODE_INFO = {
   pwr: {
-    title: "Large pressurized water reactor",
     blurb: "A two loop PWR in the style of the Westinghouse AP1000: two steam generators and four reactor coolant pumps. The reactor vessel and steam generators are my own SolidWorks models.",
     chip: "Two loop PWR, AP1000 style"
   },
   smr: {
-    title: "Small modular reactor plant",
     blurb: "Six integral PWR modules sharing one cooling pool, laid out like NuScale's NRC approved US460 plant (6 × 77 MWe). Each module holds its own core, steam generator and pressurizer.",
     chip: "Six module integral PWR, NuScale US460 style"
   }
+};
+const TAB_HINT = {
+  overview: "Hover any part. Click to inspect it.",
+  parts: "Hover a part, click to pull it out.",
+  fail: "Click a part to see what happens if it fails.",
+  game: "Find the broken part."
 };
 
 const heroHost = $("#hero-canvas"), plantHost = $("#plant-canvas");
 const hoverLabel = $("#hover-label");
 let lastPointer = { x: 0, y: 0 };
-let selected = null;
+let selected = null;   // isolated part (Parts tab)
+let failSel = null;    // pinned part (Failures tab)
 let tab = "overview";
 
 const viewer = new PlantViewer(heroHost, {
   onHover(id) {
     if (id && currentRoute === "plant") {
       const p = PARTS[id];
-      hoverLabel.innerHTML = `${esc(p.name)}<span>Click to inspect</span>`;
+      const sub = tab === "fail" ? "Click to see failure" : tab === "game" ? "Click to choose this part" : "Click to inspect";
+      hoverLabel.innerHTML = `${esc(p.name)}<span>${sub}</span>`;
+      hoverLabel.classList.toggle("red", tab === "fail");
       hoverLabel.hidden = false;
       placeLabel();
     } else hoverLabel.hidden = true;
-    $$(".pbtn").forEach(b => b.classList.toggle("hov", b.dataset.id === id));
   },
-  onSelect(id) { selectPart(id); },
+  onSelect(id) {
+    if (tab === "fail") selectFailure(id);
+    else if (tab === "game") gameGuess(id);
+    else selectPart(id);
+  },
   onLoaded() { $("#loading").style.opacity = 0; setTimeout(() => ($("#loading").hidden = true), 400); }
 });
 window.__viewer = viewer;
@@ -65,56 +76,83 @@ window.addEventListener("resize", () => { viewer.setShift(viewerShift()); });
 function viewerShift() {
   if (!wide()) return 0;
   if (currentRoute === "home") return 0.2;
-  if (currentRoute === "plant" && selected) return 0.13;
+  if (currentRoute === "plant" && (selected || failSel)) return 0.13;
   return 0;
 }
+const modeParts = () => (viewer.mode === "pwr" ? PWR_PARTS : SMR_PARTS);
 
 function buildPartList() {
-  const list = viewer.mode === "pwr" ? PWR_PARTS : SMR_PARTS;
+  const list = modeParts();
   const groups = [...new Set(list.map(p => p.group))];
+  const active = tab === "fail" ? failSel : selected;
   $("#part-list").innerHTML = groups.map(g => `<div class="pgroup">${g}</div>` +
-    list.filter(p => p.group === g).map(p => `<button class="pbtn${p.id === selected ? " on" : ""}" data-id="${p.id}">${esc(p.name)}</button>`).join("")).join("");
+    list.filter(p => p.group === g).map(p => {
+      const sev = tab === "fail" && FAILURES[p.id] ? `<i class="sev s${FAILURES[p.id].sev}" title="Severity ${FAILURES[p.id].sev} of 5"></i>` : "";
+      return `<button class="pbtn${tab === "fail" ? " fail" : ""}${p.id === active ? " on" : ""}" data-id="${p.id}"><span>${esc(p.name)}</span>${sev}</button>`;
+    }).join("")).join("");
   $$(".pbtn").forEach(b => {
     b.addEventListener("mouseenter", () => { if (!selected) viewer.highlight(b.dataset.id); });
     b.addEventListener("mouseleave", () => viewer.highlight(null));
-    b.addEventListener("click", () => selectPart(b.dataset.id === selected ? null : b.dataset.id));
+    b.addEventListener("click", () => {
+      const id = b.dataset.id;
+      if (tab === "fail") selectFailure(id === failSel ? null : id);
+      else selectPart(id === selected ? null : id);
+    });
   });
 }
 
 function setMode(mode) {
   if (viewer.mode === mode) return;
   selectPart(null, true);
+  selectFailure(null, true);
   viewer.setMode(mode);
   $$("#mode-seg button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("#mode-blurb").textContent = MODE_INFO[mode].blurb;
   updateChip();
   buildPartList();
+  if (tab === "game") newGame();
 }
 
 function updateChip() {
   const m = MODE_INFO[viewer.mode];
-  const xr = $("#xray-toggle").checked;
-  $("#mode-chip").innerHTML = `<b>${m.chip}</b><span>${xr ? "X-ray on. Hover a part, click to pull it out." : "Hover any part. Click to inspect it."}</span>`;
+  const xr = viewer.xray;
+  const hint = tab === "overview" && xr ? "X-ray on. " + TAB_HINT.parts : TAB_HINT[tab];
+  $("#mode-chip").innerHTML = `<b>${m.chip}</b><span>${hint}</span>`;
+  $("#mode-chip").hidden = tab === "game";
 }
 
 function setTab(t) {
+  if (t === tab && t !== "overview") return;
+  // leave the old tab cleanly
+  if (tab === "parts" && t !== "parts") selectPart(null);
+  if (tab === "fail" && t !== "fail") selectFailure(null);
+  if (tab === "game" && t !== "game") endGameUI();
   tab = t;
   $$("#view-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("#overview-panel").hidden = t !== "overview";
-  $("#parts-panel").hidden = t !== "parts";
-  if (t === "parts") { $("#xray-toggle").checked = true; viewer.setAutoSpin(false); }
-  viewer.setXray($("#xray-toggle").checked);
+  $("#list-panel").hidden = !(t === "parts" || t === "fail");
+  $("#game-panel").hidden = t !== "game";
+  $("#xray-row").hidden = t === "fail" || t === "game";
+  $("#list-hint").textContent = t === "fail"
+    ? "Click a part to turn it red and see what happens if it fails. Dots show how serious it would be."
+    : "Hover a part to find it inside the plant. Click to pull it out.";
+  if (t === "parts") $("#xray-toggle").checked = true;
+  if (t !== "overview") viewer.setAutoSpin(false);
+  viewer.setXray(t === "fail" || t === "game" ? true : $("#xray-toggle").checked);
+  viewer.setHoverColor(t === "fail" ? "red" : "blue");
+  buildPartList();
   updateChip();
+  if (t === "game") newGame();
 }
 
+// ----- Parts tab: isolate -----
 function selectPart(id, silent = false) {
   selected = id;
   viewer.highlight(null);
   $$(".pbtn").forEach(b => b.classList.toggle("on", b.dataset.id === id));
   if (!id) {
     $("#desc-card").hidden = true;
-    if (!silent) viewer.isolate(null);
-    else viewer.isolate(null, true);
+    viewer.isolate(null, silent);
     viewer.setShift(viewerShift());
     $("#mode-chip").style.opacity = 1;
     return;
@@ -128,36 +166,149 @@ function selectPart(id, silent = false) {
   $("#desc-what").textContent = p.what;
   $("#desc-why").textContent = p.why;
   $("#desc-fact").innerHTML = `${esc(p.fact)}<sup>${cite([p.src])}</sup>`;
-  const card = $("#desc-card");
-  card.hidden = true; void card.offsetWidth; card.hidden = false;
+  showCard("#desc-card");
   hoverLabel.hidden = true;
   $("#mode-chip").style.opacity = 0;
   viewer.setShift(viewerShift());
   viewer.isolate(id);
+  markList(id);
+}
+
+// ----- Failures tab: pin red in place -----
+function selectFailure(id, silent = false) {
+  if (failSel) viewer.setMark(failSel, null);
+  failSel = id;
+  if (!id) {
+    $("#fail-card").hidden = true;
+    viewer.setFlowHidden(false);
+    viewer.setShift(viewerShift());
+    $("#mode-chip").style.opacity = 1;
+    markList(null);
+    if (!silent && tab === "fail") viewer.resetView();
+    return;
+  }
+  const p = PARTS[id], f = FAILURES[id];
+  viewer.setMark(id, "red");
+  $("#fail-title").textContent = `If the ${p.name.toLowerCase().replace(/^the /, "")} fail${/s$/.test(p.name) && !/ss$/.test(p.name) ? "" : "s"}`;
+  const sv = SEVERITY[f.sev];
+  $("#fail-meter").innerHTML = [1, 2, 3, 4, 5].map(i => `<i class="${i <= f.sev ? "on s" + f.sev : ""}"></i>`).join("");
+  $("#fail-level").innerHTML = `<b class="s${f.sev}">${f.sev}/5 ${sv.label}</b><span>${sv.desc}</span>`;
+  $("#fail-happens").textContent = f.happens;
+  $("#fail-worst").textContent = f.worst;
+  $("#fail-guard").textContent = f.guard;
+  $("#fail-event").innerHTML = `${esc(f.event)}<sup>${cite([f.src])}</sup>`;
+  showCard("#fail-card");
+  hoverLabel.hidden = true;
+  $("#mode-chip").style.opacity = 0;
+  viewer.setShift(viewerShift());
+  viewer.setFlowHidden(true);
+  viewer.focusPart(id, 2.4);
+  markList(id);
+}
+
+function markList(id) {
   $$(".pbtn").forEach(b => b.classList.toggle("on", b.dataset.id === id));
-  const btn = $(`.pbtn[data-id="${id}"]`);
+  const btn = id && $(`.pbtn[data-id="${id}"]`);
   if (btn) btn.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
+function showCard(sel) { const c = $(sel); c.hidden = true; void c.offsetWidth; c.hidden = false; }
 
 function stepPart(dir) {
-  const list = (viewer.mode === "pwr" ? PWR_PARTS : SMR_PARTS).map(p => p.id);
-  const i = list.indexOf(selected);
-  selectPart(list[(i + dir + list.length) % list.length]);
+  const list = modeParts().map(p => p.id);
+  const cur = tab === "fail" ? failSel : selected;
+  const next = list[(list.indexOf(cur) + dir + list.length) % list.length];
+  if (tab === "fail") selectFailure(next); else selectPart(next);
 }
 
+// ----- Game tab -----
+const ROUNDS = 6;
+const game = { queue: [], round: 0, score: 0, tries: 0, done: false, current: null, best: 0 };
+try { game.best = +localStorage.getItem("npe-best") || 0; } catch (e) { /* storage unavailable */ }
+
+function newGame() {
+  const pool = [...SCENARIOS[viewer.mode]];
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  Object.assign(game, { queue: pool.slice(0, Math.min(ROUNDS, pool.length)), round: 0, score: 0, finished: false });
+  viewer.resetView();
+  nextRound();
+}
+function nextRound() {
+  viewer.clearMarks();
+  if (game.round >= game.queue.length) return finishGame();
+  game.current = game.queue[game.round];
+  game.round++;
+  game.tries = 0;
+  game.done = false;
+  renderGame();
+  showCard("#game-card");
+}
+function renderGame(feedback = "") {
+  const g = game, total = g.queue.length;
+  $("#game-card").innerHTML = `
+    <div class="desc-top"><span class="tag">Control room · Round ${g.round} of ${total}</span><span class="g-score">${g.score} pts</span></div>
+    <p class="g-prompt">“${esc(g.current.prompt)}”</p>
+    <p class="g-ask">Which part do we need to fix? Click it in the plant.</p>
+    <div class="g-tries">${[0, 1, 2].map(i => `<i class="${i < g.tries ? "used" : ""}"></i>`).join("")}<span>${3 - g.tries} ${3 - g.tries === 1 ? "try" : "tries"} left</span></div>
+    ${feedback}
+    ${g.done ? `<button class="btn primary g-next" id="g-next">${g.round >= total ? "See results" : "Next problem"}</button>` : ""}`;
+  const nb = $("#g-next");
+  if (nb) nb.addEventListener("click", nextRound);
+  $("#game-best").textContent = game.best ? `Best score: ${game.best} / ${ROUNDS * 100}` : "";
+}
+function gameGuess(id) {
+  if (!game.current || game.done) return;
+  const ans = game.current.answer;
+  if (id === ans) {
+    const pts = [100, 50, 25][game.tries] || 0;
+    game.score += pts;
+    game.done = true;
+    viewer.setMark(ans, "green");
+    renderGame(`<div class="g-fb ok"><b>Correct, it's the ${esc(PARTS[ans].name.toLowerCase())}. +${pts}</b><p>${esc(game.current.why)}<sup>${cite([game.current.src])}</sup></p></div>`);
+  } else {
+    game.tries++;
+    viewer.setMark(id, "red");
+    setTimeout(() => { if (viewer.marks[id] === "red") viewer.setMark(id, null); }, 1300);
+    if (game.tries >= 3) {
+      game.done = true;
+      viewer.setMark(ans, "green");
+      renderGame(`<div class="g-fb bad"><b>Out of tries. It was the ${esc(PARTS[ans].name.toLowerCase())}.</b><p>${esc(game.current.why)}<sup>${cite([game.current.src])}</sup></p></div>`);
+      viewer.focusPart(ans, 2.2);
+    } else {
+      renderGame(`<div class="g-fb bad"><b>Not the ${esc(PARTS[id].name.toLowerCase())}.</b><p>${esc(FAILURES[id] ? "If it failed: " + FAILURES[id].happens : "")} Try again.</p></div>`);
+    }
+  }
+}
+function finishGame() {
+  const max = game.queue.length * 100, s = game.score;
+  if (s > game.best) { game.best = s; try { localStorage.setItem("npe-best", String(s)); } catch (e) { /* ignore */ } }
+  const rank = s >= max * 0.85 ? "Senior Reactor Operator" : s >= max * 0.6 ? "Reactor Operator" : s >= max * 0.35 ? "Plant Technician" : "Trainee";
+  $("#game-card").innerHTML = `
+    <div class="desc-top"><span class="tag">Shift complete</span></div>
+    <h3>${s} / ${max} points</h3>
+    <p class="g-rank">Rank: <b>${rank}</b></p>
+    <p class="g-ask">Try the ${viewer.mode === "pwr" ? "SMR" : "large PWR"} next, or play again for new problems.</p>
+    <button class="btn primary g-next" id="g-again">Play again</button>`;
+  $("#g-again").addEventListener("click", newGame);
+  $("#game-best").textContent = `Best score: ${game.best} / ${ROUNDS * 100}`;
+}
+function endGameUI() { viewer.clearMarks(); $("#game-card").hidden = true; game.current = null; }
+
 $$("#mode-seg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
-$$("#view-tabs button").forEach(b => b.addEventListener("click", () => { if (b.dataset.tab === "overview") selectPart(null); setTab(b.dataset.tab); }));
+$$("#view-tabs button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
 $("#flow-toggle").addEventListener("change", e => viewer.setFlow(e.target.checked));
 $("#spin-toggle").addEventListener("change", e => viewer.setAutoSpin(e.target.checked));
 $("#xray-toggle").addEventListener("change", e => { viewer.setXray(e.target.checked); updateChip(); });
 $("#desc-back").addEventListener("click", () => selectPart(null));
-$("#desc-prev").addEventListener("click", () => stepPart(-1));
-$("#desc-next").addEventListener("click", () => stepPart(1));
+$("#fail-back").addEventListener("click", () => selectFailure(null));
+$$(".js-prev").forEach(b => b.addEventListener("click", () => stepPart(-1)));
+$$(".js-next").forEach(b => b.addEventListener("click", () => stepPart(1)));
+$("#game-new").addEventListener("click", newGame);
 window.addEventListener("keydown", e => {
   if (currentRoute !== "plant") return;
-  if (e.key === "Escape" && selected) selectPart(null);
-  if (selected && e.key === "ArrowRight") stepPart(1);
-  if (selected && e.key === "ArrowLeft") stepPart(-1);
+  const cur = tab === "fail" ? failSel : selected;
+  if (e.key === "Escape" && cur) tab === "fail" ? selectFailure(null) : selectPart(null);
+  if (cur && e.key === "ArrowRight") stepPart(1);
+  if (cur && e.key === "ArrowLeft") stepPart(-1);
 });
 $("#mode-blurb").textContent = MODE_INFO.pwr.blurb;
 buildPartList();
@@ -333,6 +484,7 @@ function route() {
   if (r === "home") {
     if (selected) selectPart(null, true);
     setTab("overview");
+    viewer.clearMarks();
     viewer.setXray(false);
     viewer.moveTo(heroHost);
     viewer.setInteractive(false);
@@ -343,7 +495,7 @@ function route() {
     if (prev === null) countUp();
   } else if (r === "plant") {
     viewer.moveTo(plantHost);
-    viewer.setXray($("#xray-toggle").checked);
+    viewer.setXray(tab === "fail" || tab === "game" ? true : $("#xray-toggle").checked);
     viewer.setInteractive(true);
     viewer.setShift(viewerShift());
     viewer.resume();

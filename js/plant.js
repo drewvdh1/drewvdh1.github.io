@@ -28,9 +28,9 @@ const M = {
 };
 
 // Fresnel "x-ray" glow drawn on top of everything (depthTest off) so a part shows through walls.
-function makeXrayMaterial() {
+function makeXrayMaterial(color = ACCENT) {
   return new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(ACCENT) }, opacity: { value: 0 } },
+    uniforms: { color: { value: new THREE.Color(color) }, opacity: { value: 0 } },
     vertexShader: `varying vec3 vN; varying vec3 vV;
       void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
         vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
@@ -91,8 +91,11 @@ export class PlantViewer {
     this._initScene();
     this.roots = { pwr: new THREE.Group(), smr: new THREE.Group() };
     this.scene.add(this.roots.pwr, this.roots.smr);
-    this.xrayMat = makeXrayMaterial();
+    this.xrayMats = { blue: makeXrayMaterial(ACCENT), red: makeXrayMaterial(0xff3b3b), green: makeXrayMaterial(0x2fd27a) };
+    this.xrayMat = this.xrayMats.blue;
     this.xrayOpacity = 0;
+    this.hoverColor = "blue";
+    this.marks = {};
 
     this._buildPWR();
     this._buildSMR();
@@ -647,6 +650,20 @@ export class PlantViewer {
     this._flyToBox(box, 0.85);
   }
 
+  setHoverColor(c) { this.hoverColor = c; }
+  setFlowHidden(on) { this.flowHidden = on; }
+  setMark(id, color) { if (color) this.marks[id] = color; else delete this.marks[id]; }
+  clearMarks() { this.marks = {}; }
+
+  // Fly to a part where it sits in the plant (no pulling it out).
+  focusPart(id, k = 1.7) {
+    const p = this.parts[id];
+    if (!p) return;
+    const box = new THREE.Box3();
+    for (const r of this._partRoots(p)) { r.updateMatrixWorld(true); r.traverse(o => { if (o.isMesh && o.userData.part) box.expandByObject(o); }); }
+    if (!box.isEmpty()) this._flyToBox(box, k);
+  }
+
   resetView(scale = 1) { this.autoSpin = true; this._frameMode(false, scale); }
 
   _frameMode(instant, scale = 1) {
@@ -785,12 +802,19 @@ export class PlantViewer {
       const t = this._targetOpacity(m);
       if (Math.abs(t - m.userData.cur) > 0.002) { m.userData.cur += (t - m.userData.cur) * k; this._applyOpacity(m); }
       else if (m.userData.cur !== t) { m.userData.cur = t; this._applyOpacity(m); }
+      const pid = m.userData.part.id;
       const hl = this.highlighted || this.hovered;
-      const showOv = !this.isolated && hl && (this.parts[hl]?.composite ? this.parts[hl].composite.includes(m.userData.part.id) : m.userData.part.id === hl) && m.userData.part.mode === this.mode;
-      m.userData.overlay.visible = !!showOv;
+      let col = this.marks[pid] || null;
+      if (!col && hl && (this.parts[hl]?.composite ? this.parts[hl].composite.includes(pid) : pid === hl)) col = this.hoverColor;
+      const ov = m.userData.overlay;
+      ov.visible = !!col && !this.isolated && m.userData.part.mode === this.mode;
+      if (col && ov.material !== this.xrayMats[col]) ov.material = this.xrayMats[col];
     }
     this.xrayOpacity += (1 - this.xrayOpacity) * (1 - Math.exp(-dt * 8));
-    this.xrayMat.uniforms.opacity.value = this.xrayOpacity * (0.85 + 0.15 * Math.sin(time * 4));
+    const pulse = 0.85 + 0.15 * Math.sin(time * 4);
+    this.xrayMats.blue.uniforms.opacity.value = this.xrayOpacity * pulse;
+    this.xrayMats.red.uniforms.opacity.value = 0.75 + 0.25 * Math.sin(time * 5);
+    this.xrayMats.green.uniforms.opacity.value = 0.9;
 
     // moving parts (isolate lift)
     for (const p of Object.values(this.parts)) for (const r of p.roots) {
@@ -808,7 +832,7 @@ export class PlantViewer {
     }
 
     for (const f of this.flows) {
-      const want = this.flowOn && f.mode === this.mode && !this.isolated ? 0.95 : 0;
+      const want = this.flowOn && !this.flowHidden && f.mode === this.mode && !this.isolated ? 0.95 : 0;
       f.cur += (want - f.cur) * k;
       f.mat.opacity = f.cur;
       f.im.visible = f.cur > 0.01;

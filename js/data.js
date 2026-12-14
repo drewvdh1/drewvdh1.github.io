@@ -162,6 +162,41 @@ export const SOURCES = {
     title: "Commercializing Advanced Nuclear Reactors Explained in Five Charts (order books of 5 to 10 deployments; ~400 coal sites suitable)",
     url: "https://www.energy.gov/node/4827811"
   },
+  nrc_tmi: {
+    org: "NRC",
+    title: "Backgrounder on the Three Mile Island Accident (feedwater loss, stuck open pressurizer relief valve, partial meltdown)",
+    url: "https://www.nrc.gov/reading-rm/doc-collections/fact-sheets/3mile-isle.html"
+  },
+  nrc_sgtubes: {
+    org: "NRC",
+    title: "Backgrounder on Steam Generator Tube Issues",
+    url: "https://www.nrc.gov/reading-rm/doc-collections/fact-sheets/steam-gen.html"
+  },
+  nrc_sgtr_ginna: {
+    org: "NRC staff briefing (2013)",
+    title: "Steam generator tube rupture is a design basis accident; 1982 Ginna tube rupture",
+    url: "https://www.nrc.gov/reading-rm/doc-collections/commission/slides/2013/20130207/nrc-staff-20130207.pdf"
+  },
+  nrc_davisbesse: {
+    org: "NRC",
+    title: "Backgrounder on Improvements Resulting From Davis-Besse Incident (2002 reactor head corrosion)",
+    url: "https://www.nrc.gov/reading-rm/doc-collections/fact-sheets/davis-besse-improv.html"
+  },
+  nrc_rpv_issues: {
+    org: "NRC",
+    title: "Backgrounder on Reactor Pressure Vessel Issues (embrittlement, pressurized thermal shock, head nozzle cracking)",
+    url: "https://www.nrc.gov/reading-rm/doc-collections/fact-sheets/prv"
+  },
+  nrc_fukushima: {
+    org: "NRC",
+    title: "Backgrounder on NRC Response to Lessons Learned from Fukushima",
+    url: "https://www.nrc.gov/regulations-legislation/fact-sheets-brochures/backgrounder-on-nrc-response-to-lessons-learned-from-fukushima"
+  },
+  nrc_fukushima_actions: {
+    org: "NRC (R. W. Borchardt, Dec 2012)",
+    title: "NRC Actions Related to Fukushima Lessons Learned (incl. spent fuel pool cooling)",
+    url: "https://www.mofa.go.jp/policy/energy/fukushima_2012/pdfs/ws_1_04.pdf"
+  },
   doe_waste: {
     org: "U.S. Department of Energy",
     title: "Nuclear Energy topic page (consent based siting for spent fuel storage)",
